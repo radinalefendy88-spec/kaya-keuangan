@@ -347,7 +347,10 @@ async def link_to_record(data: dict = Body(...), user=Depends(get_current_user))
     coll = {"cash": "cash_tx", "doc": "documents", "journal": "journals"}.get(data.get("target_type")) or bad("Jenis transaksi tidak valid")
     rec = await db[coll].find_one({"id": data.get("target_id")}, {"_id": 0, "lines": 0}) or bad("Transaksi tidak ditemukan", 404)
     ensure(user, "cash" if coll == "cash_tx" else "gl" if coll == "journals" else acc.DOCTYPES[rec["doctype"]]["side"])
+    before = len(rec.get("attachments") or [])
     rec = await _attach(data.get("attachment_ids"), user, coll, rec)
+    if len(rec.get("attachments") or []) == before:
+        bad("Lampiran tidak valid atau sudah ditautkan")
     return {"attachments": rec.get("attachments") or []}
 
 

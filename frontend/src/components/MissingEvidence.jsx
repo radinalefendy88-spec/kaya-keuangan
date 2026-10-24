@@ -28,7 +28,7 @@ export function MissingEvidence({ month, onChanged }) {
         {rows.length ? <AlertTriangle className="h-4 w-4 text-amber-600" /> : <CheckCircle2 className="h-4 w-4 text-green-600" />}
         <h3 className="font-heading text-base font-semibold">Cek Kelengkapan Bukti</h3>
         <span data-testid="missing-count" className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${rows.length ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"}`}>
-          {loading ? "..." : rows.length ? `${rows.length} transaksi belum ada bukti` : "Semua lengkap"}
+          {loading ? "..." : rows.length ? `${rows.length} transaksi belum ada bukti` : "Semua transaksi sudah ada bukti / tidak ada transaksi"}
         </span>
       </div>
       <p className="mb-3 text-xs text-slate-500">Transaksi kas (penerimaan & pembayaran) serta faktur penjualan & pemasok bulan ini yang belum memiliki lampiran. Lengkapi sebelum tutup buku.</p>

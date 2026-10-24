@@ -195,6 +195,7 @@ export default function Docs() {
       </Dialog>
       <Dialog open={!!view} onOpenChange={(o) => !o && setView(null)}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader className="sr-only"><DialogTitle>{cfg.title} {view?.number}</DialogTitle></DialogHeader>
           {view && <DocPrint doc={view} title={cfg.title} company={company} />}
           <DialogFooter className="print:hidden"><Button data-testid="print-doc-btn" variant="outline" onClick={() => window.print()}><Printer className="mr-1 h-4 w-4" /> Cetak</Button></DialogFooter>
         </DialogContent>

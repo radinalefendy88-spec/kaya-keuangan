@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 6: tested 'Cek Kelengkapan Bukti' (GET /api/attachment-gallery/missing plus the MissingEvidence panel), 'Lampirkan' (POST /api/attachments/link), and the 'Buka Transaksi Langsung' ?open deep links. Backend: 18 pytest tests, all passing. For 2026-10 the missing list returns exactly PI/2026/0002, INV/2026/0003, BKK/2026/0003, BKK/2026/0004 and BKM/2026/0001, sorted by date, with no _id. Invalid months (2026-13, abc, 2026/10, 2026-1) return 400; a missing month param returns 422; unauthenticated returns 401/403; the viewer can read the list. Link: invalid target_type gives 400 and an unknown cash/doc id gives 404. Viewer gets 403. Kasir gets 403 on a doc, and the attachment stays unlinked. Kasir can link to cash: the record and its auto journal both receive the attachment, the row leaves the missing list and appears in the gallery. A second link appends rather than replaces, for both the doc and its journals. A journal target works. Regression: create_journal with attachment_ids links the attachment and sets source_type=receipt; an unbalanced journal returns 400 and the attachment is released (journal_id=None); a manual journal without attachments works. UI (Playwright): the panel shows '5 transaksi belum ada bukti'. On BKK/2026/0004, Lampirkan opens a dialog; missing-save-btn is disabled until nota.jpg is uploaded. Saving shows a toast, the count drops to 4, the gallery count goes 0 -> 1 and the Okt chip shows 1. gallery-link-0 opens /cash/payment and cash-detail-dialog shows the lines, total and nota.jpg. missing-link for PI and INV opens the doc-print dialog with the right number. BKM/2026/0001 opens cash-detail-dialog showing 'belum ada lampiran'. The cash-detail-<number> button works. The gallery-link for a journal opens /gl/journals/general with the row expanded. ?open is removed from the URL every time. The Sep chip shows 3 missing (PI/2026/0001, INV/2026/0002, BKK/2026/0002); typing 2026-03 in the month input shows 'Semua lengkap'. Kasir UI: the Lampirkan button is hidden on PI and INV rows and shown on cash rows.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/attachments/link", "issue": "An empty attachment_ids list, or ids that are already linked or belong to another user, returns 200 {attachments: []} and nothing changes. A 400 such as 'Lampiran tidak valid' would be clearer. The UI prevents this case, since the save button is disabled until a file is uploaded."},
+      {"endpoint": "POST /api/attachments/link", "issue": "There is no period-lock check (ensure_open). Evidence can be attached to transactions in a closed period. This may be intended, because adding evidence does not change balances, but it should be confirmed."},
+      {"endpoint": "POST /api/attachments/link (target_type=journal)", "issue": "Linking to an auto journal (one with a source_id) updates only the journal. The source cash/doc record stays in the missing list."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Galeri Bukti / MissingEvidence", "issues": ["A month with no transactions at all (e.g. 2026-03) shows a green 'Semua lengkap' badge. Wording like 'Tidak ada transaksi' would be more accurate.", "gallery-count still shows 'Oktober 2026 · 1 bukti' fine, but thumbnails still crop tall receipts (object-cover, carried over from iteration 5)."]},
+      {"screen": "Docs view dialog", "issues": ["Console warning: Radix DialogContent requires a DialogTitle. The doc view and doc-print dialog has no DialogTitle; add one (VisuallyHidden is fine)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_missing_evidence_link.py", "/app/test_reports/pytest/pytest_iter6.xml"],
+  "action_items": [
+    "Optional: return 400 from /attachments/link when no valid attachment was linked",
+    "Optional: add a DialogTitle (can be VisuallyHidden) to the doc view dialog to remove the Radix console error",
+    "Optional: decide whether linking evidence into a locked period is allowed"
+  ],
+  "critical_code_review_comments": [
+    "useOpenParam clears ?open even when the row is not found, for example when an old journal is outside the current type filter on Journals. That is acceptable, but there is no feedback to the user.",
+    "useOpenParam runs on every change to rows. If useFetch keeps stale data across route param changes (e.g. /cash/receipt -> /cash/payment?open=), the param could be cleared before fresh data arrives. This was not observed in testing, because navigation comes from Gallery and the component remounts.",
+    "_attach correctly pushes to the source record and to its journals (source_id). link_attachments restricts linking to the uploader's own unlinked attachments, which is good.",
+    "missing() filters cash by kind in [receipt, payment] (transfers excluded) and docs by sales_invoice/purchase_invoice. This matches the spec."
+  ],
+  "updated_files": ["/app/backend/tests/test_missing_evidence_link.py"],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100%"},
+  "test_credentials": "Admin radinalefendy88@gmail.com / Gatensi@2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None persisted. The test journals JU/2026/0020 and others, and all TEST_ users, were deleted. Attachments linked to seed BKK/2026/0003, BKK/2026/0004, PI/2026/0002 and their auto journals were pulled; the records now have attachments=[] and those attachments are is_deleted=true. Missing for 2026-10 is back to 5, and the gallery has 0 items.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=<url> pytest /app/backend/tests/test_missing_evidence_link.py -n 0 -v (no AI calls; the teardown cleans seed attachments directly via Mongo using backend/.env). Server date is 2026-10-24. The seed 2026-10 missing list has 5 items and 2026-09 has 3."
+}
