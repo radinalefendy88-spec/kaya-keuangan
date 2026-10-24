@@ -5,7 +5,7 @@ import json
 import base64
 import asyncio
 import logging
-from datetime import datetime, date
+from datetime import datetime, date, timezone, timedelta
 
 import requests
 from openpyxl import Workbook, load_workbook
@@ -205,26 +205,63 @@ def _json(text):
         return {}
 
 
-async def scan_receipt(data, filename, ct, user):
+def _check(data, ct):
     if ct not in ALLOWED:
         bad("Format file harus JPG, PNG, WEBP atau PDF")
     if len(data) > 10 * 1024 * 1024:
         bad("Ukuran file maksimal 10 MB")
+
+
+async def _prepare(data, ct):
+    _check(data, ct)
     try:
-        images = await asyncio.to_thread(_to_images, data, ct)
+        return await asyncio.to_thread(_to_images, data, ct)
     except Exception:
         bad("File nota tidak dapat dibaca")
+
+
+async def store_attachment(data, filename, ct, user):
+    _check(data, ct)
     path = f"{APP}/receipts/{user['id']}/{new_id()}.{ALLOWED[ct]}"
     try:
         res = await asyncio.to_thread(put_object, path, data, ct)
     except Exception as e:
         log.error("upload failed: %s", e)
-        bad("Gagal menyimpan file nota, coba lagi", 502)
-    await db.attachments.update_many({"uploaded_by": user["id"], "journal_id": None, "is_deleted": False},
+        bad("Gagal menyimpan file, coba lagi", 502)
+    old = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    await db.attachments.update_many({"journal_id": None, "is_deleted": False, "created_at": {"$lt": old}},
                                      {"$set": {"is_deleted": True}})
     att = {"id": new_id(), "storage_path": res["path"], "filename": filename, "content_type": ct, "size": len(data),
            "journal_id": None, "uploaded_by": user["id"], "is_deleted": False, "created_at": now_iso()}
     await db.attachments.insert_one(att)
+    return {"id": att["id"], "filename": filename, "content_type": ct}
+
+
+async def link_attachments(ids, user, target_id):
+    ids = [a for a in ids or [] if isinstance(a, str)]
+    if not ids:
+        return []
+    atts = await db.attachments.find({"id": {"$in": ids}, "journal_id": None, "is_deleted": False, "uploaded_by": user["id"]},
+                                     {"_id": 0, "id": 1, "filename": 1, "content_type": 1}).to_list(20)
+    if atts:
+        await db.attachments.update_many({"id": {"$in": [a["id"] for a in atts]}}, {"$set": {"journal_id": target_id}})
+    return atts
+
+
+async def _ask(prompt, images):
+    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=new_id(),
+                   system_message=SYSTEM).with_model("openai", "gpt-6-luna")
+    try:
+        text = await chat.send_message(UserMessage(text=prompt, file_contents=[ImageContent(b) for b in images]))
+    except Exception as e:
+        log.error("receipt AI failed: %s", e)
+        bad("AI gagal membaca nota. Coba lagi atau isi secara manual.", 502)
+    return _json(text)
+
+
+async def scan_receipt(data, filename, ct, user):
+    images = await _prepare(data, ct)
+    att = await store_attachment(data, filename, ct, user)
     amap = await account_map()
     coa = "\n".join(f"{c} {a['name']}{' (kas/bank)' if a.get('is_cash') else ''}" for c, a in sorted(amap.items()))
     prompt = (
@@ -239,21 +276,47 @@ async def scan_receipt(data, filename, ct, user):
         "Total debit harus sama dengan total kredit. Angka tanpa pemisah ribuan. Jika tidak terbaca isi null/0.\n\n"
         f"Daftar akun:\n{coa}"
     )
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=new_id(),
-                   system_message=SYSTEM).with_model("openai", "gpt-6-luna")
-    try:
-        text = await chat.send_message(UserMessage(text=prompt, file_contents=[ImageContent(b) for b in images]))
-    except Exception as e:
-        log.error("receipt AI failed: %s", e)
-        bad("AI gagal membaca nota. Coba lagi atau isi jurnal secara manual.", 502)
-    ex = _json(text)
+    ex = await _ask(prompt, images)
     lines = []
     for ln in ex.get("lines") or []:
         code = str(ln.get("account_code") or "").strip()
         lines.append({"account_code": code if code in amap else "", "memo": str(ln.get("memo") or "")[:200],
                       "debit": r2(_num(ln.get("debit")) or 0) or "", "credit": r2(_num(ln.get("credit")) or 0) or ""})
     desc = " - ".join(x for x in [ex.get("description"), ex.get("vendor"), ex.get("number")] if x)
-    return {"attachment": {"id": att["id"], "filename": filename, "content_type": ct},
-            "date": _date(ex.get("date")), "description": desc[:250],
+    return {"attachment": att, "date": _date(ex.get("date")), "description": desc[:250],
             "extracted": {k: ex.get(k) for k in ("vendor", "number", "subtotal", "tax", "total", "paid", "items")},
             "lines": lines}
+
+
+async def scan_purchase(data, filename, ct, user):
+    images = await _prepare(data, ct)
+    att = await store_attachment(data, filename, ct, user)
+    sups = await db.suppliers.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1}).to_list(2000)
+    items = await db.items.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "type": 1, "unit": 1}).to_list(2000)
+    prompt = (
+        "Baca faktur/nota pembelian dari pemasok pada gambar. Balas HANYA JSON tanpa teks lain dengan format:\n"
+        '{"vendor": str, "supplier_id": id pemasok dari daftar yang sama dengan penjual atau null, "number": str atau null, '
+        '"date": "YYYY-MM-DD" atau null, "due_date": "YYYY-MM-DD" atau null, "tax_rate": persen PPN (0 bila tidak ada), '
+        '"subtotal": number, "tax": number, "total": number, '
+        '"lines": [{"name": nama di nota, "item_id": id barang/jasa dari daftar yang paling sesuai atau null, '
+        '"qty": number, "price": harga satuan sebelum pajak, "discount_pct": number}]}\n'
+        "Hanya pakai id yang ada di daftar. Angka tanpa pemisah ribuan.\n\n"
+        "Daftar pemasok (id | kode | nama):\n" + "\n".join(f"{s['id']} | {s['code']} | {s['name']}" for s in sups) +
+        "\n\nDaftar barang/jasa (id | kode | nama | tipe | satuan):\n" +
+        "\n".join(f"{i['id']} | {i['code']} | {i['name']} | {i.get('type')} | {i.get('unit', '')}" for i in items)
+    )
+    ex = await _ask(prompt, images)
+    sup_ids, item_ids = {s["id"] for s in sups}, {i["id"] for i in items}
+    lines, unmatched = [], []
+    for ln in ex.get("lines") or []:
+        iid = ln.get("item_id") if ln.get("item_id") in item_ids else ""
+        if not iid:
+            unmatched.append(str(ln.get("name") or "?"))
+        lines.append({"item_id": iid, "name": str(ln.get("name") or ""), "qty": _num(ln.get("qty")) or 1,
+                      "price": _num(ln.get("price")) or 0, "discount_pct": _num(ln.get("discount_pct")) or 0})
+    tax_rate = _num(ex.get("tax_rate"))
+    return {"attachment": att, "partner_id": ex.get("supplier_id") if ex.get("supplier_id") in sup_ids else "",
+            "date": _date(ex.get("date")), "due_date": _date(ex.get("due_date")),
+            "tax_rate": tax_rate if tax_rate is not None else 0, "lines": lines, "unmatched": unmatched,
+            "notes": " ".join(x for x in ["No. faktur pemasok:", ex.get("number")] if ex.get("number") and x),
+            "extracted": {k: ex.get(k) for k in ("vendor", "number", "subtotal", "tax", "total")}}

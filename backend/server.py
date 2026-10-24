@@ -310,7 +310,28 @@ async def list_cash(kind: str = None, user=Depends(get_current_user)):
 
 @api.post("/cash")
 async def create_cash(data: dict = Body(...), user=Depends(writer("cash"))):
-    return await acc.create_cash(data, user)
+    return await _attach(data.get("attachment_ids"), user, "cash_tx", await acc.create_cash(data, user))
+
+
+async def _attach(ids, user, coll, rec):
+    atts = await jt.link_attachments(ids, user, rec["id"])
+    if atts:
+        await db[coll].update_one({"id": rec["id"]}, {"$set": {"attachments": atts}})
+        await db.journals.update_many({"source_id": rec["id"]}, {"$set": {"attachments": atts}})
+        rec["attachments"] = atts
+    return rec
+
+
+@api.post("/attachments")
+async def upload_attachment(file: UploadFile = File(...), user=Depends(get_current_user)):
+    if not PERMS.get(user.get("role")):
+        bad("Anda tidak memiliki hak akses untuk tindakan ini", 403)
+    return await jt.store_attachment(await file.read(), file.filename or "bukti", file.content_type, user)
+
+
+@api.post("/receipts/scan-purchase")
+async def scan_purchase(file: UploadFile = File(...), user=Depends(writer("purchase"))):
+    return await jt.scan_purchase(await file.read(), file.filename or "nota", file.content_type, user)
 
 
 @api.delete("/cash/{cid}")
@@ -319,6 +340,7 @@ async def delete_cash(cid: str, user=Depends(writer("cash"))):
     await acc.ensure_open(c["date"])
     await db.journals.delete_many({"source_id": cid})
     await db.cash_tx.delete_one({"id": cid})
+    await db.attachments.update_many({"journal_id": cid}, {"$set": {"is_deleted": True}})
     return {"ok": True}
 
 
@@ -358,7 +380,7 @@ async def list_docs(doctype: str, partner_id: str = None, user=Depends(get_curre
 async def create_doc(doctype: str, data: dict = Body(...), user=Depends(get_current_user)):
     cfg = acc.DOCTYPES.get(doctype) or bad("Jenis dokumen tidak dikenal", 404)
     ensure(user, cfg["side"])
-    return await acc.create_doc(doctype, data, user)
+    return await _attach(data.get("attachment_ids"), user, "documents", await acc.create_doc(doctype, data, user))
 
 
 @api.delete("/docs/{doctype}/{did}")
@@ -366,6 +388,7 @@ async def delete_doc(doctype: str, did: str, user=Depends(get_current_user)):
     cfg = acc.DOCTYPES.get(doctype) or bad("Jenis dokumen tidak dikenal", 404)
     ensure(user, cfg["side"])
     await acc.delete_doc(did)
+    await db.attachments.update_many({"journal_id": did}, {"$set": {"is_deleted": True}})
     return {"ok": True}
 
 

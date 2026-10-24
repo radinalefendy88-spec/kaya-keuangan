@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Plus, Eye, Printer } from "lucide-react";
+import { Plus, Eye, Printer, Camera, Paperclip } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { PageHeader, DataTable, DeleteButton, Field, Money, Pick, StatusBadge, Panel } from "../components/common";
 import { ItemLines } from "../components/LineEditors";
+import { ReceiptScan, AttachmentLink, ExtractedInfo, AttachmentUploader } from "../components/ReceiptScan";
 import { api } from "../lib/api";
 import { useFetch, useList, submit } from "../lib/hooks";
 import { fdate, num, today } from "../lib/format";
@@ -20,7 +21,7 @@ export const DOCS = {
   sales_return: { title: "Retur Penjualan", ret: true, wh: true, hint: "Mengurangi piutang faktur & mengembalikan stok." },
   purchase_order: { title: "Pesanan Pembelian", refs: [] },
   purchase_receipt: { title: "Penerimaan Barang", refs: ["purchase_order"], wh: true, hint: "Menambah stok & mencatat barang diterima belum ditagih." },
-  purchase_invoice: { title: "Faktur Pemasok", refs: ["purchase_order", "purchase_receipt"], wh: true, invoice: true, hint: "Mencatat utang usaha & PPN Masukan." },
+  purchase_invoice: { title: "Faktur Pemasok", refs: ["purchase_order", "purchase_receipt"], wh: true, invoice: true, scan: true, hint: "Mencatat utang usaha & PPN Masukan. Gunakan Scan Nota untuk mengisi faktur otomatis dari foto." },
   purchase_return: { title: "Retur Pembelian", ret: true, wh: true, hint: "Mengurangi utang faktur & stok barang." },
 };
 
@@ -70,6 +71,7 @@ export function DocPrint({ doc, title, company }) {
         {doc.doctype?.endsWith("invoice") && <div className="flex justify-between text-slate-500"><span>Sisa tagihan</span><Money value={doc.balance} /></div>}
       </div>
       {doc.notes && <p className="text-xs text-slate-500">Catatan: {doc.notes}</p>}
+      {doc.attachments?.length > 0 && <div className="flex flex-wrap gap-1 print:hidden">{doc.attachments.map((a) => <AttachmentLink key={a.id} a={a} testid={`doc-attachment-${a.id}`} />)}</div>}
     </div>
   );
 }
@@ -81,6 +83,17 @@ function DocForm({ doctype, cfg, side, onClose, onSaved }) {
   const whs = useList("/master/warehouses");
   const [f, setF] = useState({ date: today(), partner_id: "", warehouse_id: "", ref_id: "", invoice_id: "", tax_rate: "", notes: "", due_date: "",
     lines: [{ item_id: "", qty: 1, price: 0, discount_pct: 0 }] });
+  const [atts, setAtts] = useState([]);
+  const [scan, setScan] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const fromScan = (d) => {
+    setScanning(false);
+    setScan(d);
+    setAtts([...atts, d.attachment]);
+    setF((x) => ({ ...x, partner_id: d.partner_id || x.partner_id, date: d.date || x.date, due_date: d.due_date || x.due_date,
+      tax_rate: String(d.tax_rate ?? x.tax_rate), notes: d.notes || x.notes,
+      lines: d.lines.length ? d.lines.map(({ item_id, qty, price, discount_pct }) => ({ item_id, qty, price, discount_pct })) : x.lines }));
+  };
   useEffect(() => {
     const d = taxes.find((t) => t.is_default);
     if (d && f.tax_rate === "") setF((x) => ({ ...x, tax_rate: String(d.rate) }));
@@ -91,12 +104,21 @@ function DocForm({ doctype, cfg, side, onClose, onSaved }) {
     lines: d.lines.map((l) => ({ item_id: l.item_id, qty: l.qty, price: l.price, discount_pct: l.discount_pct })) });
   const taxOpts = useMemo(() => taxes.map((t) => ({ value: String(t.rate), label: t.name })), [taxes]);
   const save = async () => {
-    const body = { ...f, tax_rate: Number(f.tax_rate || 0), lines: f.lines.map((l) => ({ ...l, qty: Number(l.qty), price: Number(l.price), discount_pct: Number(l.discount_pct || 0) })) };
+    const body = { ...f, attachment_ids: atts.map((a) => a.id), tax_rate: Number(f.tax_rate || 0), lines: f.lines.map((l) => ({ ...l, qty: Number(l.qty), price: Number(l.price), discount_pct: Number(l.discount_pct || 0) })) };
     if (await submit(() => api.post(`/docs/${doctype}`, body), `${cfg.title} tersimpan`)) onSaved();
   };
   return (
     <>
       <div className="space-y-4">
+        {cfg.scan && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50/50 p-3">
+            <p className="text-sm text-slate-600">Punya foto/PDF faktur dari pemasok? Biarkan AI mengisi form ini.</p>
+            <Button type="button" variant="outline" data-testid="scan-purchase-btn" className="border-amber-400 text-amber-800 hover:bg-amber-50" onClick={() => setScanning(true)}><Camera className="mr-1 h-4 w-4" /> Scan Nota Pemasok</Button>
+          </div>
+        )}
+        {scan && <ExtractedInfo ex={scan.extracted} />}
+        {scan && !scan.partner_id && <p data-testid="scan-supplier-warning" className="text-xs font-semibold text-red-600">Pemasok "{scan.extracted?.vendor || "-"}" belum ada di data master — pilih pemasok atau tambahkan di menu Pemasok.</p>}
+        {scan?.unmatched?.length > 0 && <p data-testid="scan-item-warning" className="text-xs font-semibold text-red-600">Barang/jasa belum dikenali: {scan.unmatched.join(", ")} — pilih barang/jasa di baris yang kosong.</p>}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label={side === "sales" ? "Pelanggan *" : "Pemasok *"}>
             <Pick testid="doc-partner" value={f.partner_id} options={partners.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => setF({ ...f, partner_id: v, ref_id: "", invoice_id: "" })} />
@@ -119,7 +141,10 @@ function DocForm({ doctype, cfg, side, onClose, onSaved }) {
             <div className="flex justify-between border-t border-slate-300 pt-1.5 font-bold"><span>Total</span><Money value={sub + tax} testid="doc-total" /></div>
           </Panel>
         </div>
+        <Field label="Lampiran Bukti"><AttachmentUploader value={atts} onChange={setAtts} /></Field>
       </div>
+      {cfg.scan && <ReceiptScan open={scanning} onClose={() => setScanning(false)} onResult={fromScan} endpoint="/receipts/scan-purchase" title="Scan Nota Pemasok"
+        desc="Unggah foto atau PDF faktur pemasok. AI mengisi pemasok, tanggal, barang/jasa, harga dan PPN. Periksa lalu simpan; file disimpan sebagai lampiran faktur." />}
       <DialogFooter className="mt-4">
         <Button variant="outline" onClick={onClose}>Batal</Button>
         <Button data-testid="doc-save-btn" className="bg-slate-900 hover:bg-slate-800" onClick={save}>Simpan</Button>
@@ -145,7 +170,7 @@ export default function Docs() {
       {cfg.hint && <p className="-mt-3 mb-5 text-sm text-slate-500">{cfg.hint}</p>}
       <DataTable testid="docs-table" loading={loading} rows={data} columns={[
         { key: "date", label: "Tanggal", render: (r) => fdate(r.date) },
-        { key: "number", label: "Nomor", className: "font-mono text-xs" },
+        { key: "number", label: "Nomor", render: (r) => <span className="inline-flex items-center gap-1 font-mono text-xs">{r.number}{r.attachments?.length > 0 && <Paperclip data-testid={`doc-has-attachment-${r.number}`} className="h-3 w-3 text-amber-600" />}</span> },
         { key: "partner_name", label: side === "sales" ? "Pelanggan" : "Pemasok", className: "font-medium" },
         { key: "ref", label: "Referensi", render: (r) => <span className="text-xs text-slate-500">{r.ref_number || r.invoice_number || "-"}</span> },
         ...(cfg.invoice ? [{ key: "due_date", label: "Jatuh Tempo", render: (r) => fdate(r.due_date) }] : []),
