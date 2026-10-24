@@ -11,7 +11,7 @@ const Group = ({ g, testid }) => (
   <div className="mb-3">
     <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">{g.title}</p>
     {g.rows.map((r) => <Row key={r.code + r.name} indent label={<><span className="mr-2 font-mono text-xs text-slate-400">{r.code}</span>{r.name}</>} value={r.amount} />)}
-    {!g.rows.length && <p className="pl-5 text-xs text-slate-400">—</p>}
+    {!g.rows.length && <p className="pl-5 text-xs text-slate-400">Tidak ada saldo</p>}
     <Row bold label={`Total ${g.title}`} value={g.total} testid={testid} />
   </div>
 );

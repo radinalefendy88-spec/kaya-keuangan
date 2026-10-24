@@ -46,6 +46,10 @@ export default function Login() {
       </div>
       <div className="flex items-center justify-center bg-slate-50 px-6">
         <form onSubmit={onSubmit} className="w-full max-w-sm space-y-5" data-testid="login-form">
+          <div className="flex items-center gap-3 lg:hidden">
+            <div className="flex h-10 w-10 items-center justify-center rounded-sm bg-amber-500 text-slate-950"><HardHat className="h-5 w-5" /></div>
+            <p className="font-heading font-bold text-slate-900">LSP Gatensi Kaya Konstruksi</p>
+          </div>
           <div>
             <h2 className="font-heading text-2xl font-bold text-slate-900">Masuk</h2>
             <p className="mt-1 text-sm text-slate-500">Gunakan akun yang diberikan oleh admin.</p>

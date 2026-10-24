@@ -30,7 +30,7 @@ def with_perms(u):
 @api.post("/auth/login")
 async def login(request: Request, data: dict = Body(...)):
     email = str(data.get("email", "")).strip().lower()
-    ident = f"{request.client.host if request.client else ''}:{email}"
+    ident = email
     att = await db.login_attempts.find_one({"identifier": ident})
     if att and att.get("count", 0) >= 5 and att.get("locked_until", "") > now_iso():
         bad("Terlalu banyak percobaan. Coba lagi dalam 15 menit.", 429)
@@ -101,6 +101,7 @@ async def create_user(data: dict = Body(...), user=Depends(writer("users"))):
 
 @api.put("/users/{uid}")
 async def update_user(uid: str, data: dict = Body(...), user=Depends(writer("users"))):
+    await db.users.find_one({"id": uid}) or bad("Pengguna tidak ditemukan", 404)
     upd = _user_fields(data)
     if uid == user["id"] and (upd.get("role", "admin") != "admin" or upd.get("active") is False):
         bad("Tidak dapat menurunkan peran atau menonaktifkan akun sendiri")
@@ -128,7 +129,8 @@ async def get_company(user=Depends(get_current_user)):
 
 @api.put("/company")
 async def put_company(data: dict = Body(...), user=Depends(writer("company"))):
-    data.pop("_id", None)
+    keys = ("name", "legal_name", "license", "npwp", "phone", "email", "city", "address", "base_currency", "fiscal_year_start")
+    data = {k: str(data[k]) for k in keys if k in data}
     await db.settings.update_one({"_id": "company"}, {"$set": data}, upsert=True)
     return await db.settings.find_one({"_id": "company"}, {"_id": 0})
 
@@ -139,7 +141,8 @@ MASTERS = {"accounts": "gl", "customers": "master", "suppliers": "master", "curr
 NUMERIC = {"rate", "days", "price", "cost", "min_stock"}
 USAGE = {"accounts": ("journals", "lines.account_code", "code"), "items": ("stock_moves", "item_id", "id"),
          "customers": ("documents", "partner_id", "id"), "suppliers": ("documents", "partner_id", "id"),
-         "warehouses": ("stock_moves", "warehouse_id", "id")}
+         "warehouses": ("stock_moves", "warehouse_id", "id"),
+         "payment_terms": ("customers", "payment_term_id", "id")}
 
 
 def _master(entity):
@@ -287,6 +290,7 @@ async def get_reconcile(account: str, end: str = None, user=Depends(get_current_
 
 @api.post("/reconcile/toggle")
 async def toggle_reconcile(data: dict = Body(...), user=Depends(writer("cash"))):
+    await db.journals.find_one({"id": data.get("journal_id")}) or bad("Jurnal tidak ditemukan", 404)
     op = "$addToSet" if data.get("value") else "$pull"
     await db.journals.update_one({"id": data.get("journal_id")}, {op: {"recon": data.get("account")}})
     return {"ok": True}
@@ -328,7 +332,7 @@ async def create_payment(kind: str, data: dict = Body(...), user=Depends(writer(
 
 @api.delete("/payments/{kind}/{pid}")
 async def delete_payment(kind: str, pid: str, user=Depends(writer("payments"))):
-    await acc.delete_payment(pid)
+    await acc.delete_payment(kind, pid)
     return {"ok": True}
 
 

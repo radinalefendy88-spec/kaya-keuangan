@@ -76,7 +76,7 @@ export const NAV = [
       { label: "Mata Uang", to: "/master/currencies" },
       { label: "Pajak", to: "/master/taxes" },
       { label: "Syarat Pembayaran", to: "/master/payment_terms" },
-      { label: "Pengguna & Hak Akses", to: "/settings/users" },
+      { label: "Pengguna & Hak Akses", to: "/settings/users", admin: true },
     ],
   },
 ];

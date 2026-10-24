@@ -264,6 +264,15 @@ async def create_doc(doctype, data, user):
             {"_id": 0}) or bad("Pilih faktur yang diretur")
         if total > r2(invoice["total"] - invoice.get("paid", 0) - invoice.get("returned", 0)) + 0.01:
             bad("Nilai retur melebihi sisa tagihan faktur")
+        inv_qty = {}
+        for ln in invoice["lines"]:
+            inv_qty[ln["item_id"]] = inv_qty.get(ln["item_id"], 0) + ln["qty"]
+        ret_qty = {}
+        for ln in lines:
+            ret_qty[ln["item_id"]] = ret_qty.get(ln["item_id"], 0) + ln["qty"]
+        for iid, q in ret_qty.items():
+            if q > inv_qty.get(iid, 0) + 1e-6:
+                bad("Barang/jasa retur harus ada di faktur dan kuantitas tidak melebihi faktur")
     term = await db.payment_terms.find_one({"id": partner.get("payment_term_id")}) if partner.get("payment_term_id") else None
     doc = {
         "id": new_id(), "doctype": doctype, "number": await next_number(cfg["prefix"], date), "date": date,
@@ -296,8 +305,11 @@ async def delete_doc(doc_id):
     doc = await db.documents.find_one({"id": doc_id}, {"_id": 0}) or bad("Dokumen tidak ditemukan", 404)
     if doc["doctype"].endswith("invoice") and (doc.get("paid", 0) > 0 or doc.get("returned", 0) > 0):
         bad("Faktur sudah memiliki pembayaran/retur, hapus itu terlebih dahulu")
-    if await db.documents.find_one({"ref_id": doc_id}):
+    if await db.documents.find_one({"$or": [{"ref_id": doc_id}, {"invoice_id": doc_id}]}):
         bad("Dokumen sudah dipakai sebagai referensi dokumen lain")
+    for mv in await db.stock_moves.find({"ref_id": doc_id, "qty": {"$gt": 0}}).to_list(1000):
+        if await stock_qty(mv["item_id"], mv["warehouse_id"]) < mv["qty"] - 1e-6:
+            bad(f"Tidak dapat dihapus: stok {mv['item_name']} sudah terpakai transaksi lain")
     await db.journals.delete_many({"source_id": doc_id})
     await db.stock_moves.delete_many({"ref_id": doc_id})
     if doc.get("invoice_id"):
@@ -326,9 +338,13 @@ async def create_payment(kind, data, user):
     partner = await db["customers" if sales else "suppliers"].find_one({"id": data.get("partner_id")}, {"_id": 0}) \
         or bad("Pilih pelanggan" if sales else "Pilih pemasok")
     await cash_account(data.get("cash_account"))
-    allocs = []
+    merged = {}
     for a in data.get("allocations") or []:
-        amt = r2(a.get("amount"))
+        merged[a.get("invoice_id")] = merged.get(a.get("invoice_id"), 0) + r2(a.get("amount"))
+    allocs = []
+    for inv_id, amt in merged.items():
+        a = {"invoice_id": inv_id}
+        amt = r2(amt)
         if amt <= 0:
             continue
         inv = await db.documents.find_one({"id": a.get("invoice_id"), "doctype": f"{kind}_invoice",
@@ -355,8 +371,8 @@ async def create_payment(kind, data, user):
     return doc
 
 
-async def delete_payment(pid):
-    p = await db.payments.find_one({"id": pid}) or bad("Pembayaran tidak ditemukan", 404)
+async def delete_payment(kind, pid):
+    p = await db.payments.find_one({"id": pid, "kind": kind}) or bad("Pembayaran tidak ditemukan", 404)
     for a in p["allocations"]:
         await refresh_invoice(a["invoice_id"], dpaid=-a["amount"])
     await db.journals.delete_many({"source_id": pid})
@@ -517,6 +533,9 @@ async def run_depreciation(period, user):
 async def dispose_asset(aid, data, user):
     a = await db.assets.find_one({"id": aid, "status": "Aktif"}, {"_id": 0}) or bad("Aset aktif tidak ditemukan", 404)
     date = valid_date(data.get("date"))
+    last = await db.asset_depr.find({"asset_id": aid}).sort("period", -1).to_list(1)
+    if last and date[:7] <= last[0]["period"]:
+        bad(f"Tanggal pelepasan harus setelah periode penyusutan terakhir ({last[0]['period']})")
     price = r2(data.get("price"))
     if price < 0:
         bad("Harga jual tidak valid")

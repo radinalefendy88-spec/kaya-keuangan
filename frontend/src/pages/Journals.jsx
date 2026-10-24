@@ -91,7 +91,7 @@ export default function Journals() {
           </div>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setForm(null)}>Batal</Button>
-            <Button data-testid="journal-save-btn" className="bg-slate-900 hover:bg-slate-800" onClick={save}>Simpan Jurnal</Button>
+            <Button data-testid="journal-save-btn" disabled={!(Math.abs(td - tc) < 0.01 && td > 0)} className="bg-slate-900 hover:bg-slate-800" onClick={save}>Simpan Jurnal</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

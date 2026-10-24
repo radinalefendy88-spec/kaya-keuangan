@@ -42,6 +42,8 @@ function NavGroup({ g, path, onNav }) {
 
 function Sidebar({ onNav }) {
   const { pathname } = useLocation();
+  const { can } = useAuth();
+  const nav = NAV.map((g) => (g.items ? { ...g, items: g.items.filter((i) => !i.admin || can("users")) } : g));
   return (
     <div className="flex h-full flex-col bg-slate-950 text-slate-100">
       <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-5">
@@ -52,7 +54,7 @@ function Sidebar({ onNav }) {
         </div>
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {NAV.map((g) => <NavGroup key={g.key} g={g} path={pathname} onNav={onNav} />)}
+        {nav.map((g) => <NavGroup key={g.key} g={g} path={pathname} onNav={onNav} />)}
       </nav>
     </div>
   );

@@ -1,0 +1,56 @@
+{
+  "summary": "Full backend (pytest, 45 core + 3 edge tests) and frontend (Playwright, desktop 1920 + mobile 390) testing of LSP Gatensi finance app. All requested core flows work end-to-end: login/wrong-password/logout, dashboard KPIs, master CRUD for all 8 entities via /master/:entity (account delete blocked when used), manual journal balanced ok / unbalanced 400 / delete, opening balance regenerate, cash receipt/payment/transfer + reconcile toggle, full sales flow quote->order->delivery->invoice->partial pay (Sebagian)->return->full pay (Lunas), full purchase flow PO->receipt (stock+, avg cost 100k/120k -> 110k)->supplier invoice->AP pay->return, insufficient stock errors, inventory adjustment & transfer, fixed asset create/depreciation/duplicate-period rejection/disposal gain-loss, all 10 reports (neraca balanced, neraca saldo D==K, cash-flow closing == dashboard cash), role permissions (viewer 403 + hidden buttons, kasir cash/payments only, akuntan 403 on users/company), company update, mobile sidebar. Found 3 backend integrity/security bugs (lockout ineffective behind ingress, overpayment via duplicate allocations, negative stock after deleting stock-in doc) and several minor issues.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/auth/login", "issue": "Brute-force lockout is ineffective in this deployment: identifier = f'{request.client.host}:{email}', and request.client.host is the ingress pod IP (observed 10.64.128.69 and 10.64.130.197), so failed-attempt counters are split across proxies. 6 consecutive wrong logins returned 401 x6 (expected 429 on 6th). Fix: derive client IP from X-Forwarded-For (first hop) or key lockout on email only.", "priority": "HIGH"},
+      {"endpoint": "POST /api/payments/{kind}", "issue": "Overpayment possible: each allocation is validated against the invoice's pre-payment balance, so sending the same invoice_id twice (1000 + 1000 on a 1000 invoice) is accepted -> invoice paid=2000, balance=-1000. Fix: sum allocations per invoice_id (or reject duplicates) before validating.", "priority": "HIGH"},
+      {"endpoint": "DELETE /api/docs/{doctype}/{id}", "issue": "Deleting a stock-in document (purchase_receipt / purchase_invoice with goods / sales_return) is allowed even after the goods were consumed downstream -> negative stock. Repro: receipt qty 5, delivery qty 5, DELETE receipt -> 200, stock = -5. Also average cost is not reverted on delete. Fix: before deleting, verify per item/warehouse that current qty - doc qty >= 0 (or block delete when later outgoing moves exist).", "priority": "MEDIUM"}
+    ],
+    "minor": [
+      {"endpoint": "inventory adjustments/transfers, assets", "issue": "No delete/reversal endpoint for inventory adjustments, transfers, depreciation runs or disposed assets; items/warehouses referenced by them can never be deleted and data-entry mistakes are uncorrectable (only via a new counter-adjustment)."},
+      {"endpoint": "POST /api/assets/{id}/dispose", "issue": "Disposal date may precede an already-posted depreciation journal (depreciation dated month-end 31 Okt, disposal dated 24 Okt) -> balance sheet as-of dates in between shows understated accumulated depreciation. Validate disposal date >= last depreciation date for the asset."},
+      {"endpoint": "POST /api/docs/sales_return, purchase_return", "issue": "Return lines are not validated against the invoice's items/qty; only total value <= remaining balance is checked (can return items not on the invoice)."},
+      {"endpoint": "POST /api/opening-balance", "issue": "Each save deletes and re-posts the opening journal with a new number (SA/2026/0004 after a few saves) - counter keeps incrementing; consider reusing number/ID."},
+      {"endpoint": "DELETE /api/payments/{kind}/{id}", "issue": "kind path param is ignored (a purchase payment can be deleted through /payments/sales/...)."},
+      {"endpoint": "POST /api/reconcile/toggle, PUT /api/users/{uid}, PUT /api/company", "issue": "No existence check for journal_id/uid (PUT unknown user returns 200 null); /company accepts arbitrary keys without validation."},
+      {"endpoint": "DELETE /api/master/{taxes|payment_terms|currencies}", "issue": "No usage check (e.g. payment term referenced by customers.payment_term_id can be deleted)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Sidebar nav (lib/nav.js)", "issue": "'Pengguna & Hak Akses' link is shown to all roles; viewer/kasir/akuntan opening /settings/users get two duplicate 403 toasts 'Anda tidak memiliki hak akses...'. Hide link (and company edit) for non-admin.", "selector": "[data-testid='nav-link-settings-users']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "All forms (docs, cash, journals, reports, assets)", "issues": ["Native browser date/month pickers (<input type=date/month>) used instead of shadcn Calendar/Popover date picker"]},
+      {"screen": "Jurnal Umum dialog", "issues": ["Save button stays enabled while 'Belum seimbang'; only backend toast prevents save - consider disabling"]},
+      {"screen": "Login (mobile 390px)", "issues": ["Mobile login shows only 'Masuk' with no logo/app name - branding panel hidden on mobile"]},
+      {"screen": "Company identity / printed documents", "issues": ["Seeded company fields contain placeholders like '[Nomor telepon]' and '[Alamat]' which print on invoices/reports"]},
+      {"screen": "Neraca", "issues": ["Empty 'Kewajiban Jangka Panjang' group renders a stray dash/line row"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_keuangan_api.py", "/app/backend/tests/test_keuangan_edge.py", "/app/backend/tests/cleanup_test_data.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Fix login lockout identifier to use real client IP (X-Forwarded-For) or email-only key",
+    "Aggregate/deduplicate payment allocations per invoice before balance validation",
+    "Block deletion of stock-in documents when it would make stock negative (and recompute avg cost)",
+    "Hide 'Pengguna & Hak Akses' (and company save) for non-admin roles",
+    "Optional: add reversal/delete for inventory adjustments/transfers; validate disposal date vs last depreciation; validate return lines vs invoice; replace native date inputs with shadcn date picker"
+  ],
+  "critical_code_review_comments": [
+    "server.py login(): request.client.host is the proxy IP behind k8s ingress - lockout keyed on it is unreliable",
+    "accounting.create_payment(): per-allocation check against stale invoice balance allows overpayment with duplicate invoice_id",
+    "accounting.delete_doc(): no stock availability check when removing incoming stock moves; avg cost not recalculated",
+    "accounting.create_doc() return stage: no check that return items/qty exist on referenced invoice",
+    "Endpoints accept raw dict bodies (no Pydantic models) - validation is manual and inconsistent (e.g. PUT /company stores any keys)",
+    "auth: bcrypt hashes ($2b$) and Bearer tokens in localStorage (by design, no httpOnly cookies); CORS allow_origins defaults to '*' with credentials=False which is fine for Bearer auth"
+  ],
+  "updated_files": ["/app/backend/tests/test_keuangan_api.py", "/app/backend/tests/test_keuangan_edge.py", "/app/backend/tests/cleanup_test_data.py"],
+  "success_rate": {"backend": "94% (45/45 core flow tests pass; 3/3 edge tests expose bugs)", "frontend": "100% of requested flows pass (minor UI/design issues only)"},
+  "test_credentials": "Admin radinalefendy88@gmail.com / Gatensi@2026 (from /app/memory/test_credentials.md) - works. Role users test_*@example.com / Test@12345 are created and deleted by tests.",
+  "seed_data_creation": "All TEST_ records cleaned (docs, payments, cash, journals, users, customers, suppliers; TEST items/warehouses + their adjustments/transfers removed directly in Mongo since no API). Remaining test side-effects that cannot be removed via API: ~5 disposed 'TEST_Asset'/'TEST_UI Printer' assets with acquisition/depreciation/disposal journals; depreciation period 2026-10 has been posted for seeded assets (Laptop, Kendaraan); seeded item BRG-002 got +2 adjustment (ADJ) and a 2-unit transfer GDG-01->GDG-02 (MTG). Neraca still balanced (786.520.000).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=<url> pytest /app/backend/tests -n 0 -v (MUST use -n 0; xdist breaks the ordered shared-state flow). test_keuangan_api.py uses random code suffix so reruns don't collide; fixture teardown deletes created data. test_keuangan_edge.py currently fails 3 tests (lockout, duplicate allocation overpay, negative stock after receipt delete) until fixed. Run backend/tests/cleanup_test_data.py afterwards. Note asset test creates a non-deletable disposed TEST asset each run. Don't hit admin email with >=5 wrong passwords. Report routes are Indonesian keys: /reports/neraca, laba-rugi, arus-kas, neraca-saldo, buku-besar, penjualan, pembelian, piutang, utang, persediaan. Assets tabs: /assets/list|depreciation|disposal. Mobile sidebar DOM contains duplicate nav testids (desktop hidden + mobile) - use :visible.",
+  "rca of the issue": "Lockout: identifier built from request.client.host which, behind the Kubernetes ingress, is the ingress pod IP (multiple pods), so 5-fail threshold never reached for a single key. Overpay: create_payment validates each allocation against inv balance fetched from DB without accumulating earlier allocations in the same request. Negative stock: delete_doc deletes stock_moves by ref_id without checking subsequent outgoing moves."
+}
