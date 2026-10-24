@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
-import { Printer } from "lucide-react";
+import { Printer, FileSpreadsheet, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { api, errMsg } from "../lib/api";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { PageHeader, Panel, Field, Pick, Stat } from "../components/common";
@@ -45,11 +47,35 @@ export default function Reports() {
   const { data: company } = useFetch("/company");
   const qs = `start=${start}&end=${end}${cfg?.account ? `&account=${account}` : ""}`;
   const { data, loading } = useFetch(cfg ? `/reports/${cfg.api}?${qs}` : null);
+  const [busy, setBusy] = useState(false);
   if (!cfg) return <p>Laporan tidak ditemukan</p>;
+  const download = async () => {
+    setBusy(true);
+    try {
+      const r = await api.get(`/reports/${cfg.api}/xlsx?${qs}`, { responseType: "blob" });
+      const name = (r.headers["content-disposition"] || "").match(/filename="(.+)"/)?.[1] || `${cfg.title}.xlsx`;
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("File Excel diunduh");
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const period = cfg.none ? `Per ${fdate(today())}` : cfg.asOf ? `Per ${fdate(end)}` : `Periode ${fdate(start)} s/d ${fdate(end)}`;
   return (
     <div>
-      <PageHeader title={cfg.title} subtitle="Laporan" actions={<Button variant="outline" data-testid="print-report-btn" onClick={() => window.print()}><Printer className="mr-1 h-4 w-4" /> Cetak</Button>} />
+      <PageHeader title={cfg.title} subtitle="Laporan" actions={<>
+        <Button data-testid="download-excel-btn" disabled={busy} className="bg-green-700 hover:bg-green-800" onClick={download}>
+          {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <FileSpreadsheet className="mr-1 h-4 w-4" />} Unduh Excel
+        </Button>
+        <Button variant="outline" data-testid="print-report-btn" onClick={() => window.print()}><Printer className="mr-1 h-4 w-4" /> Cetak</Button>
+      </>} />
       {!cfg.none && (
         <Panel className="mb-5 flex flex-wrap items-end gap-4 p-4 print:hidden">
           {!cfg.asOf && <Field label="Dari Tanggal"><Input data-testid="report-start" type="date" value={start} onChange={(e) => setStart(e.target.value)} className="w-44" /></Field>}

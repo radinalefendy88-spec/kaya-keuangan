@@ -9,6 +9,7 @@ export const NAV = [
       { label: "Jurnal Umum", to: "/gl/journals/general" },
       { label: "Jurnal Penyesuaian", to: "/gl/journals/adjustment" },
       { label: "Reklasifikasi Akun", to: "/gl/journals/reclass" },
+      { label: "Tutup Buku", to: "/gl/closing" },
     ],
   },
   {

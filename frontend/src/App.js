@@ -17,6 +17,7 @@ import InventoryOps from "./pages/InventoryOps";
 import Assets from "./pages/Assets";
 import Reports from "./pages/Reports";
 import Company from "./pages/Company";
+import Closing from "./pages/Closing";
 
 function Protected() {
   const { user } = useAuth();
@@ -37,6 +38,7 @@ function App() {
             <Route path="settings/users" element={<Masters entity="users" />} />
             <Route path="settings/company" element={<Company />} />
             <Route path="gl/opening" element={<Opening />} />
+            <Route path="gl/closing" element={<Closing />} />
             <Route path="gl/journals/:type" element={<Journals />} />
             <Route path="cash/reconcile" element={<Reconcile />} />
             <Route path="cash/:kind" element={<Cash />} />

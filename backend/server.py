@@ -1,13 +1,15 @@
 import os
 import logging
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, APIRouter, Depends, Request, Body
+from fastapi import FastAPI, APIRouter, Depends, Request, Body, Response
 from starlette.middleware.cors import CORSMiddleware
 
 from core import (db, client, new_id, now_iso, r2, bad, valid_date, hash_password, verify_password, make_token,
                   decode_token, get_current_user, writer, ensure, PERMS, ROLES)
 import accounting as acc
 import reports as rep
+import reports_xlsx
+from core import add_days
 from seed import seed_admin, seed_data
 
 app = FastAPI()
@@ -239,6 +241,7 @@ async def delete_journal(jid: str, user=Depends(writer("gl"))):
     j = await db.journals.find_one({"id": jid}) or bad("Jurnal tidak ditemukan", 404)
     if j["type"] not in ("general", "adjustment", "reclass"):
         bad("Jurnal otomatis hanya bisa dihapus dari dokumen sumbernya")
+    await acc.ensure_open(j["date"])
     await db.journals.delete_one({"id": jid})
     return {"ok": True}
 
@@ -268,7 +271,8 @@ async def create_cash(data: dict = Body(...), user=Depends(writer("cash"))):
 
 @api.delete("/cash/{cid}")
 async def delete_cash(cid: str, user=Depends(writer("cash"))):
-    await db.cash_tx.find_one({"id": cid}) or bad("Transaksi tidak ditemukan", 404)
+    c = await db.cash_tx.find_one({"id": cid}) or bad("Transaksi tidak ditemukan", 404)
+    await acc.ensure_open(c["date"])
     await db.journals.delete_many({"source_id": cid})
     await db.cash_tx.delete_one({"id": cid})
     return {"ok": True}
@@ -386,6 +390,7 @@ async def delete_asset(aid: str, user=Depends(writer("assets"))):
     a = await db.assets.find_one({"id": aid}) or bad("Aset tidak ditemukan", 404)
     if a["accumulated"] > 0 or a["status"] != "Aktif":
         bad("Aset sudah disusutkan/dilepas, gunakan menu Pelepasan")
+    await acc.ensure_open(a["acquisition_date"])
     await db.journals.delete_many({"source_id": aid})
     await db.assets.delete_one({"id": aid})
     return {"ok": True}
@@ -406,10 +411,90 @@ async def dispose(aid: str, data: dict = Body(...), user=Depends(writer("assets"
     return await acc.dispose_asset(aid, data, user)
 
 
+# ---------- Period closing ----------
+def _month_end(p):
+    if len(p or "") != 7 or p[4] != "-" or not p[:4].isdigit() or not p[5:].isdigit() or not 1 <= int(p[5:]) <= 12:
+        bad("Periode tidak valid (YYYY-MM)")
+    y, m = int(p[:4]), int(p[5:])
+    return add_days(f"{y + (m == 12)}-{(m % 12) + 1:02d}-01", -1)
+
+
+async def _lock():
+    return (await db.settings.find_one({"_id": "period_lock"}) or {}).get("locked_until", "")
+
+
+async def _set_lock(value, action, period, user, notes):
+    await db.settings.update_one({"_id": "period_lock"}, {"$set": {"locked_until": value}}, upsert=True)
+    await db.period_lock_log.insert_one({"id": new_id(), "action": action, "period": period, "locked_until": value,
+                                         "notes": notes, "by": user.get("name"), "created_at": now_iso()})
+
+
+@api.get("/period-lock")
+async def get_period_lock(year: str = None, user=Depends(get_current_user)):
+    year = year or today()[:4]
+    lu = await _lock()
+    agg = await db.journals.aggregate([{"$match": {"date": {"$regex": f"^{year}-"}}},
+                                       {"$group": {"_id": {"$substr": ["$date", 0, 7]}, "n": {"$sum": 1}}}]).to_list(20)
+    counts = {r["_id"]: r["n"] for r in agg}
+    months = [{"period": p, "journals": counts.get(p, 0), "closed": bool(lu) and f"{p}-01" <= lu}
+              for p in (f"{year}-{m:02d}" for m in range(1, 13))]
+    log = await db.period_lock_log.find({}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return {"locked_until": lu, "months": months, "log": log}
+
+
+@api.post("/period-lock/close")
+async def close_period(data: dict = Body(...), user=Depends(writer("gl"))):
+    p = data.get("period", "")
+    end = _month_end(p)
+    if p > today()[:7]:
+        bad("Tidak dapat menutup bulan yang belum berjalan")
+    if end <= await _lock():
+        bad("Periode ini sudah ditutup")
+    await _set_lock(end, "Tutup Buku", p, user, data.get("notes", ""))
+    return {"locked_until": end}
+
+
+@api.post("/period-lock/reopen")
+async def reopen_period(data: dict = Body(...), user=Depends(writer("users"))):
+    p = data.get("period", "")
+    _month_end(p)
+    if f"{p}-01" > await _lock():
+        bad("Periode ini belum ditutup")
+    new = add_days(f"{p}-01", -1)
+    await _set_lock(new, "Buka Kembali", p, user, data.get("notes", ""))
+    return {"locked_until": new}
+
+
 # ---------- Reports ----------
+REPORT_TITLES = {"balance-sheet": "Neraca", "income-statement": "Laporan Laba Rugi", "cash-flow": "Laporan Arus Kas",
+                 "trial-balance": "Neraca Saldo", "ledger": "Buku Besar", "sales": "Laporan Penjualan",
+                 "purchase": "Laporan Pembelian", "receivables": "Laporan Piutang", "payables": "Laporan Utang",
+                 "inventory": "Laporan Persediaan"}
+AS_OF = {"balance-sheet", "trial-balance", "receivables", "payables", "inventory"}
+
+
+@api.get("/reports/{name}/xlsx")
+async def report_xlsx(name: str, start: str = None, end: str = None, account: str = None, user=Depends(get_current_user)):
+    if name not in REPORT_TITLES:
+        bad("Laporan tidak dikenal", 404)
+    start, end = start or year_start(), end or today()
+    if name == "inventory":
+        end = today()
+    d = await build_report(name, start, end, account)
+    company = (await db.settings.find_one({"_id": "company"}) or {}).get("name", "")
+    period = f"Per {end}" if name in AS_OF else f"Periode {start} s/d {end}"
+    content = reports_xlsx.build(name, d, company, REPORT_TITLES[name], period + " (dalam Rupiah)")
+    fname = f"{REPORT_TITLES[name].replace(' ', '_')}_{end}.xlsx"
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
 @api.get("/reports/{name}")
 async def report(name: str, start: str = None, end: str = None, account: str = None, user=Depends(get_current_user)):
-    start, end = start or year_start(), end or today()
+    return await build_report(name, start or year_start(), end or today(), account)
+
+
+async def build_report(name, start, end, account):
     if name == "trial-balance":
         return await rep.trial_balance(end)
     if name == "balance-sheet":
@@ -443,7 +528,7 @@ async def root():
 
 app.include_router(api)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
-                   allow_methods=["*"], allow_headers=["*"])
+                   allow_methods=["*"], allow_headers=["*"], expose_headers=["Content-Disposition"])
 logging.basicConfig(level=logging.INFO)
 
 

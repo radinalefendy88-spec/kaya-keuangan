@@ -32,8 +32,16 @@ async def account_map():
 JPREFIX = {"general": "JU", "adjustment": "JP", "reclass": "JR", "opening": "SA"}
 
 
+async def ensure_open(date):
+    lock = await db.settings.find_one({"_id": "period_lock"})
+    if lock and lock.get("locked_until") and str(date) <= lock["locked_until"]:
+        bad(f"Periode {str(date)[:7]} sudah tutup buku (terkunci s/d {lock['locked_until']}). "
+            "Minta Admin membuka kembali periode untuk mengubah transaksi.", 423)
+
+
 async def post_journal(date, description, lines, jtype="auto", source=None, user=None):
     valid_date(date)
+    await ensure_open(date)
     amap = await account_map()
     clean = []
     for ln in lines:
@@ -65,6 +73,10 @@ async def post_journal(date, description, lines, jtype="auto", source=None, user
 
 
 async def set_opening(date, balances, user):
+    old = await db.settings.find_one({"_id": "opening"})
+    if old:
+        await ensure_open(old["date"])
+    await ensure_open(date)
     amap = await account_map()
     lines, diff = [], 0.0
     for code, amt in (balances or {}).items():
@@ -238,6 +250,7 @@ async def doc_postings(doc, items, src):
 async def create_doc(doctype, data, user):
     cfg = DOCTYPES.get(doctype) or bad("Jenis dokumen tidak dikenal", 404)
     date = valid_date(data.get("date"))
+    await ensure_open(date)
     sales = cfg["side"] == "sales"
     partner = await db["customers" if sales else "suppliers"].find_one(
         {"id": data.get("partner_id")}, {"_id": 0}) or bad("Pilih pelanggan" if sales else "Pilih pemasok")
@@ -303,6 +316,7 @@ async def create_doc(doctype, data, user):
 
 async def delete_doc(doc_id):
     doc = await db.documents.find_one({"id": doc_id}, {"_id": 0}) or bad("Dokumen tidak ditemukan", 404)
+    await ensure_open(doc["date"])
     if doc["doctype"].endswith("invoice") and (doc.get("paid", 0) > 0 or doc.get("returned", 0) > 0):
         bad("Faktur sudah memiliki pembayaran/retur, hapus itu terlebih dahulu")
     if await db.documents.find_one({"$or": [{"ref_id": doc_id}, {"invoice_id": doc_id}]}):
@@ -373,6 +387,7 @@ async def create_payment(kind, data, user):
 
 async def delete_payment(kind, pid):
     p = await db.payments.find_one({"id": pid, "kind": kind}) or bad("Pembayaran tidak ditemukan", 404)
+    await ensure_open(p["date"])
     for a in p["allocations"]:
         await refresh_invoice(a["invoice_id"], dpaid=-a["amount"])
     await db.journals.delete_many({"source_id": pid})
@@ -423,6 +438,7 @@ async def create_cash(data, user):
 # ---------- Inventory ops ----------
 async def create_adjustment(data, user):
     date = valid_date(data.get("date"))
+    await ensure_open(date)
     wh = data.get("warehouse_id")
     if not wh or not await db.warehouses.find_one({"id": wh}):
         bad("Pilih gudang")
@@ -457,6 +473,7 @@ async def create_adjustment(data, user):
 
 async def create_transfer(data, user):
     date = valid_date(data.get("date"))
+    await ensure_open(date)
     a, b = data.get("from_warehouse"), data.get("to_warehouse")
     if not a or not b or a == b:
         bad("Pilih gudang asal dan tujuan yang berbeda")
