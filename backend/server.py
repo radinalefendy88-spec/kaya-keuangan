@@ -1,7 +1,8 @@
 import os
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, APIRouter, Depends, Request, Body, Response
+from fastapi import FastAPI, APIRouter, Depends, Request, Body, Response, UploadFile, File, Query
 from starlette.middleware.cors import CORSMiddleware
 
 from core import (db, client, new_id, now_iso, r2, bad, valid_date, hash_password, verify_password, make_token,
@@ -9,6 +10,7 @@ from core import (db, client, new_id, now_iso, r2, bad, valid_date, hash_passwor
 import accounting as acc
 import reports as rep
 import reports_xlsx
+import journal_tools as jt
 from core import add_days
 from seed import seed_admin, seed_data
 
@@ -232,8 +234,49 @@ async def create_journal(data: dict = Body(...), user=Depends(writer("gl"))):
         bad("Jenis jurnal tidak valid")
     if not data.get("description"):
         bad("Keterangan jurnal wajib diisi")
-    return await acc.post_journal(data.get("date"), data["description"], data.get("lines") or [], jtype,
-                                  {"type": "manual"}, user)
+    att_ids = [a for a in data.get("attachment_ids") or [] if isinstance(a, str)]
+    atts = await db.attachments.find({"id": {"$in": att_ids}, "journal_id": None, "is_deleted": False},
+                                     {"_id": 0, "id": 1, "filename": 1, "content_type": 1}).to_list(20)
+    j = await acc.post_journal(data.get("date"), data["description"], data.get("lines") or [], jtype,
+                               {"type": "receipt" if atts else "manual"}, user)
+    if atts:
+        await db.journals.update_one({"id": j["id"]}, {"$set": {"attachments": atts}})
+        await db.attachments.update_many({"id": {"$in": [a["id"] for a in atts]}}, {"$set": {"journal_id": j["id"]}})
+        j["attachments"] = atts
+    return j
+
+
+@api.get("/journals/import-template")
+async def journal_template(user=Depends(get_current_user)):
+    return Response(await jt.import_template(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="Template_Impor_Jurnal.xlsx"'})
+
+
+@api.post("/journals/import")
+async def journal_import(file: UploadFile = File(...), type: str = Query("general"), commit: bool = Query(False),
+                         user=Depends(writer("gl"))):
+    if type not in ("general", "adjustment", "reclass"):
+        bad("Jenis jurnal tidak valid")
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        bad("Ukuran file maksimal 5 MB")
+    groups = await jt.parse_import(content)
+    if not commit:
+        return {"journals": groups, "valid": not any(g["errors"] for g in groups)}
+    return {"imported": await jt.commit_import(groups, type, user)}
+
+
+@api.post("/receipts/scan")
+async def receipt_scan(file: UploadFile = File(...), user=Depends(writer("gl"))):
+    return await jt.scan_receipt(await file.read(), file.filename or "nota", file.content_type, user)
+
+
+@api.get("/attachments/{aid}")
+async def get_attachment(aid: str, user=Depends(get_current_user)):
+    a = await db.attachments.find_one({"id": aid, "is_deleted": False}) or bad("Lampiran tidak ditemukan", 404)
+    data = await asyncio.to_thread(jt.get_object, a["storage_path"])
+    return Response(data, media_type=a["content_type"],
+                    headers={"Content-Disposition": f'inline; filename="{a["filename"]}"'})
 
 
 @api.delete("/journals/{jid}")
@@ -243,6 +286,7 @@ async def delete_journal(jid: str, user=Depends(writer("gl"))):
         bad("Jurnal otomatis hanya bisa dihapus dari dokumen sumbernya")
     await acc.ensure_open(j["date"])
     await db.journals.delete_one({"id": jid})
+    await db.attachments.update_many({"journal_id": jid}, {"$set": {"is_deleted": True}})
     return {"ok": True}
 
 
