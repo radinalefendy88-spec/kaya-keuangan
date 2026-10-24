@@ -1,0 +1,133 @@
+{
+  "app_metadata": {
+    "name": "Aplikasi Keuangan LSP Gatensi Kaya Konstruksi",
+    "type": "Dashboard / Accounting ERP",
+    "language": "Indonesian (id-ID)",
+    "currency": "IDR (Rp)",
+    "tax_default": "PPN 11%",
+    "roles": ["Admin", "Akuntan", "Kasir", "Viewer"]
+  },
+  "typography": {
+    "heading_font": "Plus Jakarta Sans, Outfit, sans-serif",
+    "body_font": "IBM Plex Sans, Inter, system-ui, sans-serif",
+    "mono_font": "JetBrains Mono, Source Code Pro, monospace",
+    "forbidden_fonts": ["Space Grotesk", "Inter for main display headlines"],
+    "hierarchy": {
+      "h1_page_title": "text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100",
+      "h2_section_header": "text-lg sm:text-xl font-semibold tracking-tight text-slate-800 dark:text-slate-200",
+      "h3_card_title": "text-base font-semibold text-slate-900 dark:text-slate-100",
+      "body_text": "text-sm font-normal text-slate-600 dark:text-slate-300 leading-relaxed",
+      "small_label": "text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider",
+      "currency_stat": "font-mono font-bold text-xl sm:text-2xl tracking-tight text-slate-900 dark:text-slate-50"
+    }
+  },
+  "colors": {
+    "archetype": "High-Contrast Construction Authority & Precision Corporate ERP",
+    "forbidden_colors": ["#1B93A4", "teal green", "teal blue"],
+    "palette": {
+      "primary": {
+        "main": "#1E293B",
+        "hover": "#0F172A",
+        "foreground": "#F8FAFC",
+        "accent_gold": "#D97706",
+        "amber_badge": "#F59E0B"
+      },
+      "secondary": {
+        "main": "#F1F5F9",
+        "border": "#E2E8F0",
+        "dark_border": "#334155"
+      },
+      "financial_states": {
+        "debit_positive": "#16A34A",
+        "kredit_negative": "#DC2626",
+        "pending_warning": "#D97706",
+        "info_blue": "#2563EB",
+        "neutral_gray": "#64748B"
+      },
+      "backgrounds": {
+        "app_bg_light": "#F8FAFC",
+        "card_bg_light": "#FFFFFF",
+        "sidebar_bg": "#0F172A",
+        "app_bg_dark": "#0B0F17",
+        "card_bg_dark": "#1E293B"
+      }
+    }
+  },
+  "layout_and_grids": {
+    "sidebar": {
+      "width": "w-64",
+      "style": "bg-slate-900 text-slate-100 border-r border-slate-800 fixed left-0 top-0 h-full z-40 overflow-y-auto"
+    },
+    "header": {
+      "style": "sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-6 py-3 flex items-center justify-between"
+    },
+    "content_container": {
+      "style": "pl-64 pt-16 pr-6 pb-12 max-w-7xl mx-auto space-y-6 min-h-screen bg-slate-50 dark:bg-slate-950"
+    },
+    "dashboard_grid": {
+      "mode": "MODE B: High Density Accounting Grid",
+      "kpi_grid": "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6",
+      "main_grid": "grid grid-cols-1 lg:grid-cols-12 gap-6"
+    }
+  },
+  "modules_structure": [
+    {
+      "id": "buku_besar",
+      "title": "Buku Besar",
+      "submodules": ["Daftar Akun (COA)", "Saldo Awal", "Jurnal Umum", "Penyesuaian / Reklasifikasi"]
+    },
+    {
+      "id": "kas_bank",
+      "title": "Kas & Bank",
+      "submodules": ["Penerimaan Kas/Bank", "Pembayaran Biaya", "Transfer Dana", "Rekonsiliasi Bank"]
+    },
+    {
+      "id": "penjualan",
+      "title": "Penjualan (Layanan LSP)",
+      "submodules": ["Penawaran Harga", "Pesanan Penjualan (SO)", "Pengiriman Surat Tugas", "Faktur Penjualan (Invoice)", "Penerimaan Pembayaran", "Retur Penjualan"]
+    },
+    {
+      "id": "pembelian",
+      "title": "Pembelian",
+      "submodules": ["Pesanan Pembelian (PO)", "Penerimaan Barang/Jasa", "Faktur Pemasok", "Pembayaran Utang", "Retur Pembelian"]
+    },
+    {
+      "id": "persediaan",
+      "title": "Persediaan & Stok",
+      "submodules": ["Daftar Barang & Jasa", "Kartu Stok", "Daftar Gudang", "Penyesuaian Stok", "Perpindahan Gudang"]
+    },
+    {
+      "id": "aset_tetap",
+      "title": "Aset Tetap",
+      "submodules": ["Pencatatan Aset", "Penyusutan Otomatis", "Pelepasan / Disposisi"]
+    },
+    {
+      "id": "laporan",
+      "title": "Laporan Keuangan & Operasional",
+      "submodules": ["Neraca (Balance Sheet)", "Laba Rugi (Profit & Loss)", "Arus Kas (Cash Flow)", "Buku Besar Detail", "Laporan Penjualan", "Laporan Pembelian", "Laporan Piutang (AR)", "Laporan Utang (AP)", "Laporan Persediaan"]
+    },
+    {
+      "id": "pengaturan",
+      "title": "Pengaturan & Data Master",
+      "submodules": ["Profil Perusahaan (LSP)", "Data Pelanggan", "Data Pemasok/Asesor", "Mata Uang", "Tarif Pajak (PPN 11%)", "Syarat Pembayaran (TOP)", "Pengguna & Hak Akses (Role)"]
+    }
+  ],
+  "component_guidelines": {
+    "tables": "Dense, clean, high-contrast borders (border-slate-200 dark:border-slate-800). Format all financial numbers with 'Rp ' prefix, right-aligned, monospaced digits. Hover row highlight `hover:bg-slate-100/60 dark:hover:bg-slate-800/60`.",
+    "forms": "Use Shadcn Form, Input, Select, DatePicker components. All form line items (Detail Jurnal / Faktur) must have clear add/delete row controls and auto-calculate Subtotal, PPN 11%, and Total.",
+    "modals": "Shadcn Dialog for confirmations, journal entry creation, and print preview.",
+    "toasts": "Use `sonner` toast for feedback on actions (simpan jurnal, cetak faktur, hapus data).",
+    "charts": "Recharts / Shadcn Chart for Monthly Cash Flow, Revenue vs Expense, and AR/AP Aging."
+  },
+  "testing_and_attributes": {
+    "data_testid_rule": "ALL interactive buttons, inputs, tabs, table rows, and status badges MUST include explicit kebab-case `data-testid` attributes (e.g. data-testid=\"btn-tambah-jurnal\", data-testid=\"table-coa-row-101\", data-testid=\"input-debit-amount\")."
+  },
+  "instructions_to_main_agent": [
+    "Build a robust React frontend with complete mock/API capabilities supporting all 8 core modules in Indonesian.",
+    "Ensure default tax is set to PPN 11% with automatic calculation toggle on transactions.",
+    "Include pre-populated realistic Indonesian accounting data (COA Standard Akuntansi Keuangan Indonesia, LSP Konstruksi client list, transaction history).",
+    "Support printable financial reports and invoices with clean PDF/Print CSS styling.",
+    "Provide role switcher (Admin, Akuntan, Kasir, Viewer) in the top header to demonstrate permission enforcement.",
+    "Always set data-testid on every interactive element."
+  ]
+}
