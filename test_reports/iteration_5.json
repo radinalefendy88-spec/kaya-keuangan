@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 5: tested Scan Nota Biaya Kas (POST /api/receipts/scan-expense) and Galeri Bukti (GET /api/attachment-gallery and /zip). Backend: 12 pytest tests, all passing, with 1 real AI call. The kasir scan of nota.jpg returned date 2026-10-21, cash_account 1-1100, lines 6-1400 550000 and 1-1500 60500, and extracted total 610500. Viewer gets 403, a text/plain file gets 400, unauthenticated gets 401/403. Saving the scanned payment gives total 610500, the attachment is linked and the journal is balanced. Gallery: correct source/link/number/amount for Penerimaan Uang, Pembayaran Biaya, Faktur Pemasok (PDF) and Jurnal (/gl/journals/general). Items are sorted, storage_path/_id are not exposed, 12 month chips with counts, viewer can read. ZIP: correct content-type and filename; it holds every file of the month plus daftar_bukti.csv (BOM, header and one row per file), and the PDF bytes are identical to the upload. Empty month gives 404; invalid months (2026-13, 2026/10, abc, 2026-1) give 400. Records deleted (cash, purchase invoice, journal) no longer appear. UI (Playwright, 1 real AI scan): scan-expense-btn appears only on payment (count 0 on receipt and transfer). receipt-scan-btn is disabled until a file is chosen. The scan prefilled date, description, Kas 1-1100, both lines, Total Rp 610.500, the receipt-extracted panel and the nota.jpg chip. Saving showed the 'Transaksi tersimpan & jurnal dibuat' toast and row BKK/2026/0015 with cash-attachment-BKK/2026/0015. Regression: a manual cash receipt with an uploaded attachment saved OK (cash-attachment-BKM/2026/0013). Gallery: reached via nav Laporan > Galeri Bukti; Okt chip 3, Sep chip 1. Cards show image thumbnails (blob) and a PDF icon. The number link navigates to the source page, the month chip switches the month, and the ZIP downloads as Bukti_Transaksi_2026-10.zip with 3 files plus the CSV. gallery-open opens a new tab. An empty month (2026-03) shows gallery-empty and the ZIP button is disabled. No console errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/attachment-gallery", "issue": "year and month are not validated. If month is in a different year than year, the items and month chips disagree. The frontend always passes matching values."},
+      {"endpoint": "GET /api/attachment-gallery(/zip)", "issue": "_gallery_all loads all attachments and their source records on every request, and filters by month in Python. The ZIP is built fully in memory. Fine at the current scale, but it should filter by date in the DB for growth."},
+      {"endpoint": "GET /api/attachment-gallery/zip", "issue": "The daftar_bukti.csv 'Nilai' column is written as a float (e.g. 10000.0, 610500.0). Format it as an integer or 2 decimals for auditors."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Galeri Bukti", "issues": [
+        "gallery-count uses the CSS 'capitalize' class, so the text renders as 'Oktober 2026 · 3 Bukti' (the word 'bukti' is capitalised). Capitalise only the month name.",
+        "Thumbnails use object-cover at h-40, which crops tall receipt photos to a middle slice. object-contain, or object-top, would show more of the receipt.",
+        "The card number link goes only to the source list page (/cash/payment, /doc/purchase_invoice), not to the specific record."
+      ]},
+      {"screen": "Forms", "issues": ["Date fields still use the native input type=date rather than the shadcn Calendar (existing pattern)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_expense_scan_gallery.py", "/app/test_reports/pytest/pytest_iter5.xml", "/app/tests/fixtures/gallery_seed.py"],
+  "action_items": [
+    "Optional: format the CSV Nilai column without the .0 float suffix",
+    "Optional: fix the capitalisation of gallery-count, and use object-contain for thumbnails",
+    "Optional: validate year/month on /attachment-gallery, and push the month filter into the Mongo query"
+  ],
+  "critical_code_review_comments": [
+    "scan_expense correctly reuses scan_receipt and splits the lines: credit cash/bank becomes cash_account, debit non-cash lines become payment lines. If the AI credits 2-1100 (unpaid), cash_account is left empty and the user must pick one. This is acceptable.",
+    "_gallery_all correctly excludes deleted records twice: attachments are soft-deleted on delete, and attachments whose parent record is missing are skipped.",
+    "Viewer can list the gallery and download the ZIP. This is consistent with read access for auditors.",
+    "Unlinked attachments created by a scan without saving remain orphaned (existing issue from iteration 4)."
+  ],
+  "updated_files": ["/app/backend/tests/test_expense_scan_gallery.py", "/app/tests/fixtures/gallery_seed.py"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100%"},
+  "test_credentials": "Admin radinalefendy88@gmail.com / Gatensi@2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None persisted. All created records were deleted: pytest cash/PI/journal/TEST_ users, plus the UI-created BKK/2026/0015, BKM/2026/0013, PI/2026/0010 and JU/2026/0013. The gallery is empty again (0 items in 2026). Unlinked scan attachments remain and will be purged later.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=<url> pytest /app/backend/tests/test_expense_scan_gallery.py -n 0 -v (1 real AI call; self-cleaning). For UI gallery data: python /app/tests/fixtures/gallery_seed.py seed (PDF purchase invoice 2026-10-10 + journal with jpg 2026-09-15), then 'clean' (also deletes TEST_/MAJU JAYA cash tx from Oct). Server date is 2026-10-24."
+}

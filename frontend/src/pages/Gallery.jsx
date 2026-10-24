@@ -23,7 +23,7 @@ function Thumb({ a }) {
   }, [a.id, a.content_type]);
   return (
     <div className="flex h-40 items-center justify-center overflow-hidden bg-slate-100">
-      {src ? <img src={src} alt={a.filename} className="h-full w-full object-cover" />
+      {src ? <img src={src} alt={a.filename} className="h-full w-full object-contain" />
         : a.content_type === "application/pdf" ? <FileText className="h-10 w-10 text-red-500" /> : <Loader2 className="h-5 w-5 animate-spin text-slate-300" />}
     </div>
   );
@@ -63,7 +63,7 @@ export default function Gallery() {
           ))}
         </div>
       </Panel>
-      <p data-testid="gallery-count" className="mb-3 text-sm font-semibold capitalize">{monthName(month)} · {d.items.length} bukti</p>
+      <p data-testid="gallery-count" className="mb-3 text-sm font-semibold"><span className="capitalize">{monthName(month)}</span> · {d.items.length} bukti</p>
       {loading ? <p className="py-10 text-center text-sm text-slate-400">Memuat...</p> : !d.items.length ? (
         <Panel className="py-14 text-center text-sm text-slate-400" data-testid="gallery-empty">Belum ada bukti pada bulan ini</Panel>
       ) : (

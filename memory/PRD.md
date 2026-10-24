@@ -27,6 +27,8 @@ Admin (owner), Akuntan, Kasir, Viewer.
 - 2026-10-24: Excel export (openpyxl, GET /api/reports/{name}/xlsx) on all 10 reports; monthly period closing (Tutup Buku page /gl/closing, settings.period_lock.locked_until, ensure_open() blocks create/delete/reconcile in closed periods, close = admin/akuntan, reopen = admin, history log). Iteration 2: 100% pass.
 - 2026-10-24: Journal Excel import (template download, preview with per-journal validation, atomic commit) and Scan Nota (GPT 6 Luna vision via Emergent key reads JPG/PNG/WEBP/PDF, prefills journal form for review; file stored in Emergent object storage as journal attachment, viewable via /api/attachments/{id}). Iteration 3: 100% pass.
 - 2026-10-24: Scan Nota Pemasok on Faktur Pemasok (POST /api/receipts/scan-purchase, GPT 6 Luna matches supplier/items from master, prefills form for review); generic attachments (POST /api/attachments) on all sales/purchase doc forms and cash receipt/payment, shown in lists, doc view and linked auto-journals; soft-delete on record delete. Iteration 4: 100% pass.
+- 2026-10-24: Scan Nota on Pembayaran Biaya (POST /api/receipts/scan-expense; fills expense/PPN lines, cash account, attachment) and Galeri Bukti page /gallery (per-month evidence cards from journals/cash/docs, ZIP download with daftar_bukti.csv). Iteration 5: 100% pass.
+
 
 
 

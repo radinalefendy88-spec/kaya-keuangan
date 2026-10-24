@@ -390,6 +390,6 @@ async def gallery_zip(month):
                 name = "x_" + name
             used.add(name)
             z.writestr(name, await asyncio.to_thread(get_object, a["storage_path"]))
-            w.writerow([name, a["date"], a["source"], a["number"], a["description"], a["amount"]])
+            w.writerow([name, a["date"], a["source"], a["number"], a["description"], f"{float(a['amount'] or 0):.0f}"])
         z.writestr("daftar_bukti.csv", "\ufeff" + index.getvalue())
     return buf.getvalue()
