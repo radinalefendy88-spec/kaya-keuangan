@@ -18,6 +18,7 @@ import Assets from "./pages/Assets";
 import Reports from "./pages/Reports";
 import Company from "./pages/Company";
 import Closing from "./pages/Closing";
+import Gallery from "./pages/Gallery";
 
 function Protected() {
   const { user } = useAuth();
@@ -49,6 +50,7 @@ function App() {
             <Route path="inventory/transfers" element={<InventoryOps mode="transfers" />} />
             <Route path="assets/:tab" element={<Assets />} />
             <Route path="reports/:key" element={<Reports />} />
+            <Route path="gallery" element={<Gallery />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

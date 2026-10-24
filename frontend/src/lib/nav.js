@@ -67,6 +67,7 @@ export const NAV = [
       { label: "Piutang", to: "/reports/piutang" },
       { label: "Utang", to: "/reports/utang" },
       { label: "Persediaan", to: "/reports/persediaan" },
+      { label: "Galeri Bukti", to: "/gallery" },
     ],
   },
   {

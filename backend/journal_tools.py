@@ -13,7 +13,9 @@ from openpyxl.styles import Font, PatternFill
 from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
 
 from core import db, new_id, now_iso, r2, bad
-from accounting import account_map, post_journal
+from accounting import account_map, post_journal, DOCTYPES
+import csv
+import zipfile
 
 log = logging.getLogger(__name__)
 APP = "lsp-gatensi"
@@ -320,3 +322,74 @@ async def scan_purchase(data, filename, ct, user):
             "tax_rate": tax_rate if tax_rate is not None else 0, "lines": lines, "unmatched": unmatched,
             "notes": " ".join(x for x in ["No. faktur pemasok:", ex.get("number")] if ex.get("number") and x),
             "extracted": {k: ex.get(k) for k in ("vendor", "number", "subtotal", "tax", "total")}}
+
+
+async def scan_expense(data, filename, ct, user):
+    r = await scan_receipt(data, filename, ct, user)
+    amap = await account_map()
+    is_cash = lambda c: bool(c) and amap.get(c, {}).get("is_cash")  # noqa: E731
+    cash = [ln["account_code"] for ln in r["lines"] if is_cash(ln["account_code"]) and ln["credit"]]
+    lines = [{"account_code": ln["account_code"], "memo": ln["memo"], "amount": ln["debit"]}
+             for ln in r["lines"] if ln["debit"] and not is_cash(ln["account_code"])]
+    return {"attachment": r["attachment"], "date": r["date"], "description": r["description"],
+            "extracted": r["extracted"], "cash_account": cash[0] if cash else "", "lines": lines}
+
+
+# ---------- Evidence gallery ----------
+CASH_LABEL = {"receipt": "Penerimaan Uang", "payment": "Pembayaran Biaya", "transfer": "Perpindahan Dana"}
+
+
+async def _gallery_all():
+    atts = await db.attachments.find({"is_deleted": False, "journal_id": {"$ne": None}}, {"_id": 0}).to_list(20000)
+    ids = list({a["journal_id"] for a in atts})
+    recs = {}
+    for coll in ("journals", "cash_tx", "documents"):
+        for r in await db[coll].find({"id": {"$in": ids}}, {"_id": 0, "lines": 0}).to_list(20000):
+            recs[r["id"]] = (coll, r)
+    out = []
+    for a in atts:
+        if a["journal_id"] not in recs:
+            continue
+        coll, r = recs[a["journal_id"]]
+        if coll == "documents":
+            source, link = DOCTYPES.get(r["doctype"], {}).get("label", "Dokumen"), f"/doc/{r['doctype']}"
+        elif coll == "cash_tx":
+            source, link = CASH_LABEL.get(r["kind"], "Kas"), f"/cash/{r['kind']}"
+        else:
+            jt_ = r.get("type") if r.get("type") in ("general", "adjustment", "reclass") else "general"
+            source, link = "Jurnal", f"/gl/journals/{jt_}"
+        out.append({**a, "source": source, "link": link, "number": r["number"], "date": r["date"],
+                    "description": r.get("description") or r.get("partner_name") or r.get("notes") or "",
+                    "amount": r.get("total", 0)})
+    out.sort(key=lambda x: (x["date"], x["number"]))
+    return out
+
+
+async def gallery(year, month):
+    all_ = await _gallery_all()
+    months = {}
+    for a in all_:
+        if a["date"].startswith(year):
+            months[a["date"][:7]] = months.get(a["date"][:7], 0) + 1
+    items = [{k: v for k, v in a.items() if k != "storage_path"} for a in all_ if not month or a["date"].startswith(month)]
+    return {"items": items, "months": [{"period": f"{year}-{m:02d}", "count": months.get(f"{year}-{m:02d}", 0)}
+                                        for m in range(1, 13)]}
+
+
+async def gallery_zip(month):
+    items = [a for a in await _gallery_all() if a["date"].startswith(month)]
+    if not items:
+        bad("Tidak ada lampiran pada periode ini", 404)
+    buf, index, used = io.BytesIO(), io.StringIO(), set()
+    w = csv.writer(index)
+    w.writerow(["File", "Tanggal", "Sumber", "Nomor", "Keterangan", "Nilai"])
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for a in items:
+            name = re.sub(r"[^\w.\-]+", "_", f"{a['date']}_{a['number']}_{a['filename']}")
+            while name in used:
+                name = "x_" + name
+            used.add(name)
+            z.writestr(name, await asyncio.to_thread(get_object, a["storage_path"]))
+            w.writerow([name, a["date"], a["source"], a["number"], a["description"], a["amount"]])
+        z.writestr("daftar_bukti.csv", "\ufeff" + index.getvalue())
+    return buf.getvalue()

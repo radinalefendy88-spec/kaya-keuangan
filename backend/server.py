@@ -271,6 +271,23 @@ async def receipt_scan(file: UploadFile = File(...), user=Depends(writer("gl")))
     return await jt.scan_receipt(await file.read(), file.filename or "nota", file.content_type, user)
 
 
+@api.post("/receipts/scan-expense")
+async def receipt_scan_expense(file: UploadFile = File(...), user=Depends(writer("cash"))):
+    return await jt.scan_expense(await file.read(), file.filename or "nota", file.content_type, user)
+
+
+@api.get("/attachment-gallery")
+async def attachment_gallery(year: str = None, month: str = None, user=Depends(get_current_user)):
+    return await jt.gallery(year or today()[:4], month)
+
+
+@api.get("/attachment-gallery/zip")
+async def attachment_gallery_zip(month: str, user=Depends(get_current_user)):
+    _month_end(month)
+    return Response(await jt.gallery_zip(month), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="Bukti_Transaksi_{month}.zip"'})
+
+
 @api.get("/attachments/{aid}")
 async def get_attachment(aid: str, user=Depends(get_current_user)):
     a = await db.attachments.find_one({"id": aid, "is_deleted": False}) or bad("Lampiran tidak ditemukan", 404)

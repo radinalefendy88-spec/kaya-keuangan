@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Plus, Camera } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { PageHeader, DataTable, DeleteButton, Field, Money, Pick } from "../components/common";
 import { AccountLines } from "../components/LineEditors";
-import { AttachmentUploader, AttachmentLink } from "../components/ReceiptScan";
+import { AttachmentUploader, AttachmentLink, ReceiptScan, ExtractedInfo } from "../components/ReceiptScan";
 import { api } from "../lib/api";
 import { useFetch, useList, submit } from "../lib/hooks";
 import { accOpts, fdate, today } from "../lib/format";
@@ -27,6 +27,12 @@ export default function Cash() {
   const cashOpts = accOpts(accounts, (a) => a.is_cash);
   const amap = Object.fromEntries(accounts.map((a) => [a.code, a.name]));
   const [form, setForm] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const fromScan = (d) => {
+    setScanning(false);
+    setForm((x) => ({ ...x, date: d.date || x.date, description: d.description || x.description, cash_account: d.cash_account || x.cash_account,
+      lines: d.lines.length ? d.lines : x.lines, attachments: [...x.attachments, d.attachment], extracted: d.extracted }));
+  };
   const total = form ? (kind === "transfer" ? Number(form.amount || 0) : form.lines.reduce((s, l) => s + Number(l.amount || 0), 0)) : 0;
 
   const save = async () => {
@@ -55,6 +61,13 @@ export default function Cash() {
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader><DialogTitle className="font-heading">{cfg.title}</DialogTitle></DialogHeader>
           {form && <div className="space-y-4">
+            {kind === "payment" && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50/50 p-3">
+                <p className="text-sm text-slate-600">Punya foto nota/kwitansi? AI mengisi akun beban, nominal dan kas/bank.</p>
+                <Button type="button" variant="outline" data-testid="scan-expense-btn" className="border-amber-400 text-amber-800 hover:bg-amber-50" onClick={() => setScanning(true)}><Camera className="mr-1 h-4 w-4" /> Scan Nota</Button>
+              </div>
+            )}
+            <ExtractedInfo ex={form.extracted} />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Tanggal"><Input data-testid="cash-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
               <Field label={kind === "transfer" ? "Dari Akun Kas/Bank" : "Akun Kas/Bank"}><Pick testid="cash-account" value={form.cash_account} options={cashOpts} onChange={(v) => setForm({ ...form, cash_account: v })} /></Field>
@@ -77,6 +90,8 @@ export default function Cash() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ReceiptScan open={scanning} onClose={() => setScanning(false)} onResult={fromScan} endpoint="/receipts/scan-expense" title="Scan Nota Biaya"
+        desc="Unggah foto atau PDF nota/kwitansi biaya. AI mengisi akun beban, PPN dan nominal; periksa lalu simpan. File disimpan sebagai bukti transaksi." />
     </div>
   );
 }
