@@ -1,0 +1,37 @@
+{
+  "summary": "Iteration 3: tested Journal Excel import (template, preview, validation, commit) and Scan Nota AI (gpt-6-luna) with saving attachments, on the backend (21 pytest tests, all passing) and in the UI with Playwright (import flow, scan flow, attachment open, delete, RBAC visibility for admin/akuntan/kasir/viewer). Everything requested works. Real AI calls: 3 (backend jpg + pdf, UI jpg). The AI extraction matched the expected values exactly every time (date 2026-10-21; 6-1400 D550000, 1-1500 D60500, 1-1100 K610500).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/receipts/scan", "issue": "Attachments are uploaded and stored before the AI call and before the user saves. If the user cancels the review form, or the AI fails, the attachment is left orphaned (journal_id=None) in the DB and object storage, and nothing ever cleans it up. 2 orphans exist now (d948ceb4..., 9a061a38...)."},
+      {"endpoint": "/api/journals (POST attachment_ids)", "issue": "Ownership is not checked: any gl writer can link any unlinked attachment id, including one uploaded by another user. GET /api/attachments/{id} is also readable by any authenticated user, including viewer. Probably acceptable, but worth noting."},
+      {"endpoint": "journal_tools._num", "issue": "For string values, every '.' is treated as a thousands separator. A text cell '1500000.50', or an AI string value '550000.00', parses as 150000050 / 55000000. Numeric cells and numeric AI output are fine. Suggest detecting the decimal format when there is a single '.' followed by 1-2 digits."},
+      {"endpoint": "/api/journals/import commit", "issue": "Not atomic: journals are posted one by one. If post_journal fails midway (e.g. the period is locked between preview and commit), the import is partial."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Journal form", "issues": ["journal-date uses the browser's native input type=date instead of the shadcn Calendar/Popover (existing pattern, not new)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_journal_import_receipt.py", "/app/test_reports/pytest/pytest_iter3.xml"],
+  "action_items": [
+    "Optional: clean up orphaned receipt attachments (e.g. delete when the review form is cancelled, or a periodic purge of attachments with journal_id=None older than N hours)",
+    "Optional: fix _num decimal-point handling for string values",
+    "Optional: restrict attachment linking to the uploader"
+  ],
+  "critical_code_review_comments": [
+    "scan_receipt stores the file before the AI call. That is fine for keeping the attachment, but there is no cleanup path.",
+    "commit_import re-parses the file and posts without a transaction, so a partial import is possible.",
+    "openAttachment opens a blob URL that is never revoked (minor memory leak)."
+  ],
+  "updated_files": ["/app/backend/tests/test_journal_import_receipt.py", "/app/tests/fixtures/nota.jpg", "/app/tests/fixtures/tpl.xlsx", "/app/tests/fixtures/bad.xlsx", "/app/tests/fixtures/ui_ok.xlsx", "/app/tests/fixtures/note.txt"],
+  "success_rate": {"backend": "100% (21/21)", "frontend": "100%"},
+  "test_credentials": "Admin radinalefendy88@gmail.com / Gatensi@2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None persisted. All TEST journals and TEST users were deleted. Period lock is back to 2025-12-31.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Fixtures were missing at /app/tests/fixtures (they were only in /tmp); they have been copied there. Run: REACT_APP_BACKEND_URL=<url> pytest /app/backend/tests/test_journal_import_receipt.py -n 0 -v (makes 2 real AI calls). The closed-period test temporarily closes 2026-01 and reopens it. Server date is 2026-10-24. UI testids: import-journal-btn, scan-receipt-btn, download-template-btn, import-file-input, import-summary, import-preview, import-commit-btn, receipt-file-input, receipt-scan-btn, receipt-extracted, form-attachment, attachment-<number>, delete-journal-<number>(-confirm)."
+}

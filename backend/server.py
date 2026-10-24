@@ -235,7 +235,7 @@ async def create_journal(data: dict = Body(...), user=Depends(writer("gl"))):
     if not data.get("description"):
         bad("Keterangan jurnal wajib diisi")
     att_ids = [a for a in data.get("attachment_ids") or [] if isinstance(a, str)]
-    atts = await db.attachments.find({"id": {"$in": att_ids}, "journal_id": None, "is_deleted": False},
+    atts = await db.attachments.find({"id": {"$in": att_ids}, "journal_id": None, "is_deleted": False, "uploaded_by": user["id"]},
                                      {"_id": 0, "id": 1, "filename": 1, "content_type": 1}).to_list(20)
     j = await acc.post_journal(data.get("date"), data["description"], data.get("lines") or [], jtype,
                                {"type": "receipt" if atts else "manual"}, user)

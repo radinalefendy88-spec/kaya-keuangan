@@ -96,7 +96,10 @@ def _num(v):
         return 0.0
     if isinstance(v, (int, float)):
         return float(v)
-    s = str(v).strip().replace("Rp", "").replace(" ", "").replace(".", "").replace(",", ".")
+    s = str(v).strip().replace("Rp", "").replace(" ", "")
+    if re.fullmatch(r"-?\d+\.\d{1,2}", s):
+        return float(s)
+    s = s.replace(".", "").replace(",", ".")
     try:
         return float(s)
     except ValueError:
@@ -159,8 +162,14 @@ async def parse_import(content):
 async def commit_import(groups, jtype, user):
     if any(g["errors"] for g in groups):
         bad("Masih ada kesalahan pada file. Perbaiki lalu unggah ulang.")
-    for g in groups:
-        await post_journal(g["date"], g["description"], g["lines"], jtype, {"type": "import", "number": g["ref"]}, user)
+    done = []
+    try:
+        for g in groups:
+            j = await post_journal(g["date"], g["description"], g["lines"], jtype, {"type": "import", "number": g["ref"]}, user)
+            done.append(j["id"])
+    except Exception:
+        await db.journals.delete_many({"id": {"$in": done}})
+        raise
     return len(groups)
 
 
@@ -211,6 +220,8 @@ async def scan_receipt(data, filename, ct, user):
     except Exception as e:
         log.error("upload failed: %s", e)
         bad("Gagal menyimpan file nota, coba lagi", 502)
+    await db.attachments.update_many({"uploaded_by": user["id"], "journal_id": None, "is_deleted": False},
+                                     {"$set": {"is_deleted": True}})
     att = {"id": new_id(), "storage_path": res["path"], "filename": filename, "content_type": ct, "size": len(data),
            "journal_id": None, "uploaded_by": user["id"], "is_deleted": False, "created_at": now_iso()}
     await db.attachments.insert_one(att)
