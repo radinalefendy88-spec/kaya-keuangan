@@ -7,6 +7,7 @@ import { Input } from "../components/ui/input";
 import { PageHeader, Panel, Field, Money } from "../components/common";
 import { openAttachment } from "../components/ReceiptScan";
 import { downloadBlob } from "../components/JournalImport";
+import { MissingEvidence } from "../components/MissingEvidence";
 import { api, errMsg } from "../lib/api";
 import { useFetch } from "../lib/hooks";
 import { fdate, today } from "../lib/format";
@@ -32,7 +33,7 @@ function Thumb({ a }) {
 export default function Gallery() {
   const [month, setMonth] = useState(today().slice(0, 7));
   const [busy, setBusy] = useState(false);
-  const { data, loading } = useFetch(`/attachment-gallery?year=${month.slice(0, 4)}&month=${month}`);
+  const { data, loading, reload } = useFetch(`/attachment-gallery?year=${month.slice(0, 4)}&month=${month}`);
   const d = data || { items: [], months: [] };
   const zip = async () => {
     setBusy(true);
@@ -63,6 +64,7 @@ export default function Gallery() {
           ))}
         </div>
       </Panel>
+      <MissingEvidence key={month} month={month} onChanged={reload} />
       <p data-testid="gallery-count" className="mb-3 text-sm font-semibold"><span className="capitalize">{monthName(month)}</span> · {d.items.length} bukti</p>
       {loading ? <p className="py-10 text-center text-sm text-slate-400">Memuat...</p> : !d.items.length ? (
         <Panel className="py-14 text-center text-sm text-slate-400" data-testid="gallery-empty">Belum ada bukti pada bulan ini</Panel>
@@ -73,7 +75,7 @@ export default function Gallery() {
               <button className="block w-full" onClick={() => openAttachment(a.id)} data-testid={`gallery-open-${i}`}><Thumb a={a} /></button>
               <div className="space-y-1 p-3 text-xs">
                 <div className="flex items-center justify-between"><span className="font-semibold text-amber-700">{a.source}</span><span className="text-slate-500">{fdate(a.date)}</span></div>
-                <Link to={a.link} className="block font-mono text-slate-900 hover:underline">{a.number}</Link>
+                <Link to={`${a.link}?open=${a.journal_id}`} data-testid={`gallery-link-${i}`} className="block font-mono text-slate-900 hover:underline">{a.number}</Link>
                 <p className="line-clamp-2 text-slate-600">{a.description}</p>
                 <div className="flex items-center justify-between pt-1"><span className="truncate text-slate-400">{a.filename}</span>{a.amount ? <Money value={a.amount} className="font-semibold" /> : null}</div>
               </div>

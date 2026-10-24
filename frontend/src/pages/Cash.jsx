@@ -8,7 +8,7 @@ import { PageHeader, DataTable, DeleteButton, Field, Money, Pick } from "../comp
 import { AccountLines } from "../components/LineEditors";
 import { AttachmentUploader, AttachmentLink, ReceiptScan, ExtractedInfo } from "../components/ReceiptScan";
 import { api } from "../lib/api";
-import { useFetch, useList, submit } from "../lib/hooks";
+import { useFetch, useList, submit, useOpenParam } from "../lib/hooks";
 import { accOpts, fdate, today } from "../lib/format";
 import { useAuth } from "../context/AuthContext";
 
@@ -27,6 +27,8 @@ export default function Cash() {
   const cashOpts = accOpts(accounts, (a) => a.is_cash);
   const amap = Object.fromEntries(accounts.map((a) => [a.code, a.name]));
   const [form, setForm] = useState(null);
+  const [detail, setDetail] = useState(null);
+  useOpenParam(data, setDetail);
   const [scanning, setScanning] = useState(false);
   const fromScan = (d) => {
     setScanning(false);
@@ -49,7 +51,7 @@ export default function Cash() {
       <p className="-mt-3 mb-5 text-sm text-slate-500">{cfg.hint}</p>
       <DataTable testid="cash-table" loading={loading} rows={data} columns={[
         { key: "date", label: "Tanggal", render: (r) => fdate(r.date) },
-        { key: "number", label: "No. Bukti", className: "font-mono text-xs" },
+        { key: "number", label: "No. Bukti", render: (r) => <button data-testid={`cash-detail-${r.number}`} className="font-mono text-xs hover:text-amber-700 hover:underline" onClick={() => setDetail(r)}>{r.number}</button> },
         { key: "cash_account_name", label: kind === "transfer" ? "Dari" : "Kas/Bank" },
         ...(kind === "transfer" ? [{ key: "to_account", label: "Ke", render: (r) => amap[r.to_account] || r.to_account }]
           : [{ key: "lines", label: "Akun Lawan", render: (r) => r.lines.map((l) => amap[l.account_code] || l.account_code).join(", ") }]),
@@ -88,6 +90,26 @@ export default function Cash() {
             <Button variant="outline" onClick={() => setForm(null)}>Batal</Button>
             <Button data-testid="cash-save-btn" className="bg-slate-900 hover:bg-slate-800" onClick={save}>Simpan</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+        <DialogContent className="sm:max-w-2xl" data-testid="cash-detail-dialog">
+          <DialogHeader><DialogTitle className="font-heading">{cfg.title} · <span className="font-mono">{detail?.number}</span></DialogTitle></DialogHeader>
+          {detail && <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-2">
+              <p>Tanggal: <b>{fdate(detail.date)}</b></p>
+              <p>{kind === "transfer" ? "Dari" : "Kas/Bank"}: <b>{detail.cash_account_name}</b>{kind === "transfer" && <> → <b>{amap[detail.to_account]}</b></>}</p>
+              <p className="col-span-2">Keterangan: {detail.description || "-"}</p>
+            </div>
+            {detail.lines.length > 0 && <div className="rounded-md border border-slate-200">
+              {detail.lines.map((l, i) => (
+                <div key={i} className="flex justify-between border-b border-slate-100 px-3 py-1.5 last:border-0">
+                  <span><span className="font-mono text-xs text-slate-400">{l.account_code}</span> {amap[l.account_code]} {l.memo && <i className="text-slate-400">— {l.memo}</i>}</span><Money value={l.amount} />
+                </div>))}
+            </div>}
+            <p className="text-right">Total: <Money value={detail.total} className="font-bold" /></p>
+            <div className="flex flex-wrap items-center gap-1">Bukti: {detail.attachments?.length ? detail.attachments.map((a) => <AttachmentLink key={a.id} a={a} testid={`cash-detail-attachment-${a.id}`} />) : <span className="text-red-600">belum ada lampiran</span>}</div>
+          </div>}
         </DialogContent>
       </Dialog>
       <ReceiptScan open={scanning} onClose={() => setScanning(false)} onResult={fromScan} endpoint="/receipts/scan-expense" title="Scan Nota Biaya"

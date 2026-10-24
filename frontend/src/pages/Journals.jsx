@@ -9,7 +9,7 @@ import { AccountLines } from "../components/LineEditors";
 import { JournalImport } from "../components/JournalImport";
 import { ReceiptScan, AttachmentLink, ExtractedInfo } from "../components/ReceiptScan";
 import { api } from "../lib/api";
-import { useFetch, useList, submit } from "../lib/hooks";
+import { useFetch, useList, submit, useOpenParam } from "../lib/hooks";
 import { fdate, today } from "../lib/format";
 import { useAuth } from "../context/AuthContext";
 
@@ -40,6 +40,10 @@ export default function Journals() {
   const { data, loading, reload } = useFetch(all ? "/journals" : `/journals?type=${type}`);
   const accounts = useList("/master/accounts");
   const [open, setOpen] = useState(null);
+  useOpenParam(data, (r) => {
+    setOpen(r.id);
+    setTimeout(() => document.querySelector(`[data-testid="journal-expand-${r.number}"]`)?.scrollIntoView({ block: "center" }), 300);
+  });
   const [form, setForm] = useState(null);
   const [importing, setImporting] = useState(false);
   const [scanning, setScanning] = useState(false);

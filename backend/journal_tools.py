@@ -376,6 +376,20 @@ async def gallery(year, month):
                                         for m in range(1, 13)]}
 
 
+async def missing(month):
+    q = {"date": {"$regex": f"^{month}-"}, "$or": [{"attachments": {"$exists": False}}, {"attachments": {"$size": 0}}]}
+    out = []
+    for r in await db.cash_tx.find({**q, "kind": {"$in": ["receipt", "payment"]}}, {"_id": 0, "lines": 0}).to_list(5000):
+        out.append({"target_type": "cash", "id": r["id"], "source": CASH_LABEL[r["kind"]], "number": r["number"], "date": r["date"],
+                    "description": r.get("description") or r.get("cash_account_name", ""), "amount": r["total"],
+                    "link": f"/cash/{r['kind']}"})
+    for r in await db.documents.find({**q, "doctype": {"$in": ["sales_invoice", "purchase_invoice"]}}, {"_id": 0, "lines": 0}).to_list(5000):
+        out.append({"target_type": "doc", "id": r["id"], "source": DOCTYPES[r["doctype"]]["label"], "number": r["number"],
+                    "date": r["date"], "description": r["partner_name"], "amount": r["total"], "link": f"/doc/{r['doctype']}"})
+    out.sort(key=lambda x: (x["date"], x["number"]))
+    return out
+
+
 async def gallery_zip(month):
     items = [a for a in await _gallery_all() if a["date"].startswith(month)]
     if not items:

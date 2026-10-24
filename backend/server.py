@@ -234,14 +234,16 @@ async def create_journal(data: dict = Body(...), user=Depends(writer("gl"))):
         bad("Jenis jurnal tidak valid")
     if not data.get("description"):
         bad("Keterangan jurnal wajib diisi")
-    att_ids = [a for a in data.get("attachment_ids") or [] if isinstance(a, str)]
-    atts = await db.attachments.find({"id": {"$in": att_ids}, "journal_id": None, "is_deleted": False, "uploaded_by": user["id"]},
-                                     {"_id": 0, "id": 1, "filename": 1, "content_type": 1}).to_list(20)
-    j = await acc.post_journal(data.get("date"), data["description"], data.get("lines") or [], jtype,
-                               {"type": "receipt" if atts else "manual"}, user)
+    atts = await jt.link_attachments(data.get("attachment_ids"), user, "__pending__")
+    try:
+        j = await acc.post_journal(data.get("date"), data["description"], data.get("lines") or [], jtype,
+                                   {"type": "receipt" if atts else "manual"}, user)
+    except Exception:
+        await db.attachments.update_many({"journal_id": "__pending__", "uploaded_by": user["id"]}, {"$set": {"journal_id": None}})
+        raise
     if atts:
+        await db.attachments.update_many({"journal_id": "__pending__", "id": {"$in": [a["id"] for a in atts]}}, {"$set": {"journal_id": j["id"]}})
         await db.journals.update_one({"id": j["id"]}, {"$set": {"attachments": atts}})
-        await db.attachments.update_many({"id": {"$in": [a["id"] for a in atts]}}, {"$set": {"journal_id": j["id"]}})
         j["attachments"] = atts
     return j
 
@@ -333,10 +335,26 @@ async def create_cash(data: dict = Body(...), user=Depends(writer("cash"))):
 async def _attach(ids, user, coll, rec):
     atts = await jt.link_attachments(ids, user, rec["id"])
     if atts:
-        await db[coll].update_one({"id": rec["id"]}, {"$set": {"attachments": atts}})
-        await db.journals.update_many({"source_id": rec["id"]}, {"$set": {"attachments": atts}})
-        rec["attachments"] = atts
+        await db[coll].update_one({"id": rec["id"]}, {"$push": {"attachments": {"$each": atts}}})
+        if coll != "journals":
+            await db.journals.update_many({"source_id": rec["id"]}, {"$push": {"attachments": {"$each": atts}}})
+        rec["attachments"] = (rec.get("attachments") or []) + atts
     return rec
+
+
+@api.post("/attachments/link")
+async def link_to_record(data: dict = Body(...), user=Depends(get_current_user)):
+    coll = {"cash": "cash_tx", "doc": "documents", "journal": "journals"}.get(data.get("target_type")) or bad("Jenis transaksi tidak valid")
+    rec = await db[coll].find_one({"id": data.get("target_id")}, {"_id": 0, "lines": 0}) or bad("Transaksi tidak ditemukan", 404)
+    ensure(user, "cash" if coll == "cash_tx" else "gl" if coll == "journals" else acc.DOCTYPES[rec["doctype"]]["side"])
+    rec = await _attach(data.get("attachment_ids"), user, coll, rec)
+    return {"attachments": rec.get("attachments") or []}
+
+
+@api.get("/attachment-gallery/missing")
+async def missing_evidence(month: str, user=Depends(get_current_user)):
+    _month_end(month)
+    return await jt.missing(month)
 
 
 @api.post("/attachments")

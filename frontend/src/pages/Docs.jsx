@@ -9,7 +9,7 @@ import { PageHeader, DataTable, DeleteButton, Field, Money, Pick, StatusBadge, P
 import { ItemLines } from "../components/LineEditors";
 import { ReceiptScan, AttachmentLink, ExtractedInfo, AttachmentUploader } from "../components/ReceiptScan";
 import { api } from "../lib/api";
-import { useFetch, useList, submit } from "../lib/hooks";
+import { useFetch, useList, submit, useOpenParam } from "../lib/hooks";
 import { fdate, num, today } from "../lib/format";
 import { useAuth } from "../context/AuthContext";
 
@@ -165,6 +165,7 @@ export default function Docs() {
   const { data: company } = useFetch("/company");
   const [creating, setCreating] = useState(false);
   const [view, setView] = useState(null);
+  useOpenParam(data, setView);
   if (!cfg) return <p>Halaman tidak ditemukan</p>;
   return (
     <div>
