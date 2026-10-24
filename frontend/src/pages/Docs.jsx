@@ -102,7 +102,10 @@ function DocForm({ doctype, cfg, side, onClose, onSaved }) {
   const tax = Math.round(sub * Number(f.tax_rate || 0)) / 100;
   const fromRef = (d) => d && setF({ ...f, [cfg.ret ? "invoice_id" : "ref_id"]: d.id, tax_rate: String(d.tax_rate), warehouse_id: d.warehouse_id || f.warehouse_id,
     lines: d.lines.map((l) => ({ item_id: l.item_id, qty: l.qty, price: l.price, discount_pct: l.discount_pct })) });
-  const taxOpts = useMemo(() => taxes.map((t) => ({ value: String(t.rate), label: t.name })), [taxes]);
+  const taxOpts = useMemo(() => {
+    const o = taxes.map((t) => ({ value: String(t.rate), label: t.name }));
+    return f.tax_rate !== "" && !o.some((x) => x.value === f.tax_rate) ? [...o, { value: f.tax_rate, label: `Pajak ${f.tax_rate}%` }] : o;
+  }, [taxes, f.tax_rate]);
   const save = async () => {
     const body = { ...f, attachment_ids: atts.map((a) => a.id), tax_rate: Number(f.tax_rate || 0), lines: f.lines.map((l) => ({ ...l, qty: Number(l.qty), price: Number(l.price), discount_pct: Number(l.discount_pct || 0) })) };
     if (await submit(() => api.post(`/docs/${doctype}`, body), `${cfg.title} tersimpan`)) onSaved();
@@ -117,8 +120,8 @@ function DocForm({ doctype, cfg, side, onClose, onSaved }) {
           </div>
         )}
         {scan && <ExtractedInfo ex={scan.extracted} />}
-        {scan && !scan.partner_id && <p data-testid="scan-supplier-warning" className="text-xs font-semibold text-red-600">Pemasok "{scan.extracted?.vendor || "-"}" belum ada di data master — pilih pemasok atau tambahkan di menu Pemasok.</p>}
-        {scan?.unmatched?.length > 0 && <p data-testid="scan-item-warning" className="text-xs font-semibold text-red-600">Barang/jasa belum dikenali: {scan.unmatched.join(", ")} — pilih barang/jasa di baris yang kosong.</p>}
+        {scan && !f.partner_id && <p data-testid="scan-supplier-warning" className="text-xs font-semibold text-red-600">Pemasok "{scan.extracted?.vendor || "-"}" belum ada di data master — pilih pemasok atau tambahkan di menu Pemasok.</p>}
+        {scan && f.lines.some((l, i) => !l.item_id && scan.lines[i]) && <p data-testid="scan-item-warning" className="text-xs font-semibold text-red-600">Barang/jasa belum dikenali: {f.lines.map((l, i) => (!l.item_id && scan.lines[i] ? `baris ${i + 1} "${scan.lines[i].name}"` : null)).filter(Boolean).join(", ")} — pilih barang/jasa di baris tersebut.</p>}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label={side === "sales" ? "Pelanggan *" : "Pemasok *"}>
             <Pick testid="doc-partner" value={f.partner_id} options={partners.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => setF({ ...f, partner_id: v, ref_id: "", invoice_id: "" })} />
