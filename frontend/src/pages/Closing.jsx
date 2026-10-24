@@ -17,7 +17,7 @@ const monthName = (p) => new Date(`${p}-01T00:00:00`).toLocaleDateString("id-ID"
 function MonthCard({ m, canClose, canReopen, onAction }) {
   const future = m.period > today().slice(0, 7);
   return (
-    <Panel data-testid={`month-card-${m.period}`} className={`p-4 ${m.closed ? "border-slate-900 bg-slate-900 text-white" : ""}`}>
+    <Panel data-testid={`month-card-${m.period}`} className={`p-4 ${m.closed ? "!border-slate-900 !bg-slate-900 text-white" : ""}`}>
       <div className="flex items-start justify-between">
         <p className="font-heading font-semibold capitalize">{monthName(m.period)}</p>
         {m.closed ? <Lock className="h-4 w-4 text-amber-400" /> : <LockOpen className="h-4 w-4 text-slate-400" />}

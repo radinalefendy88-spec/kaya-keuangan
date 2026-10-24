@@ -24,6 +24,7 @@ Admin (owner), Akuntan, Kasir, Viewer.
 ## Implemented (2026-10-24)
 - All 8 modules end-to-end with automatic journals; role permissions; seeded sample data (marked "(contoh)").
 - Test iteration 1: all core flows passed; fixed lockout (email-based), duplicate payment allocations, delete of consumed stock-in docs, return line validation, disposal date check, users-nav hidden for non-admin, journal save disabled when unbalanced.
+- 2026-10-24: Excel export (openpyxl, GET /api/reports/{name}/xlsx) on all 10 reports; monthly period closing (Tutup Buku page /gl/closing, settings.period_lock.locked_until, ensure_open() blocks create/delete/reconcile in closed periods, close = admin/akuntan, reopen = admin, history log). Iteration 2: 100% pass.
 
 ## Backlog
 - P1: Delete/reverse inventory adjustments, transfers, depreciation runs; multi-currency transactions (currencies master exists, transactions IDR only); period closing / lock.

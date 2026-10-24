@@ -294,7 +294,8 @@ async def get_reconcile(account: str, end: str = None, user=Depends(get_current_
 
 @api.post("/reconcile/toggle")
 async def toggle_reconcile(data: dict = Body(...), user=Depends(writer("cash"))):
-    await db.journals.find_one({"id": data.get("journal_id")}) or bad("Jurnal tidak ditemukan", 404)
+    j = await db.journals.find_one({"id": data.get("journal_id")}) or bad("Jurnal tidak ditemukan", 404)
+    await acc.ensure_open(j["date"])
     op = "$addToSet" if data.get("value") else "$pull"
     await db.journals.update_one({"id": data.get("journal_id")}, {op: {"recon": data.get("account")}})
     return {"ok": True}
