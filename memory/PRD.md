@@ -29,6 +29,8 @@ Admin (owner), Akuntan, Kasir, Viewer.
 - 2026-10-24: Scan Nota Pemasok on Faktur Pemasok (POST /api/receipts/scan-purchase, GPT 6 Luna matches supplier/items from master, prefills form for review); generic attachments (POST /api/attachments) on all sales/purchase doc forms and cash receipt/payment, shown in lists, doc view and linked auto-journals; soft-delete on record delete. Iteration 4: 100% pass.
 - 2026-10-24: Scan Nota on Pembayaran Biaya (POST /api/receipts/scan-expense; fills expense/PPN lines, cash account, attachment) and Galeri Bukti page /gallery (per-month evidence cards from journals/cash/docs, ZIP download with daftar_bukti.csv). Iteration 5: 100% pass.
 - 2026-10-24: Deep links ?open=<id> on Docs/Cash/Journals (gallery & missing list open the exact record; cash detail dialog); Cek Kelengkapan Bukti panel in Galeri (GET /api/attachment-gallery/missing — cash receipt/payment + sales/purchase invoices without attachments) with Lampirkan via POST /api/attachments/link. Iteration 6: 100% pass.
+- 2026-10-24: Closing requires evidence: POST /api/period-lock/close returns 409 while cash receipts/payments or invoices in the closing range lack attachments; admin can force with mandatory reason (logged). GET /api/period-lock/check, months[].missing on Tutup Buku cards; AddEvidence inside cash detail and doc view dialogs. Iteration 7: 100% pass.
+
 
 
 

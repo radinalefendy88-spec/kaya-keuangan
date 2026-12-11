@@ -1,0 +1,19 @@
+{
+  "summary": "Iteration 7: Tested Syarat Tutup Buku (close blocked while transactions lack evidence, admin force+notes) and Lampirkan dari Rincian (AddEvidence in cash detail and doc view dialogs). Backend: new pytest test_closing_evidence.py has 11/11 passing; the iteration-6 regression test_missing_evidence_link.py has 18/18 passing. Frontend: admin force-close, akuntan blocked, viewer restrictions, attaching from the cash and doc detail dialogs, the Gallery month deep link, normal close after evidence is complete, reopen, and ?open deep links all work. No bugs found. All test data was cleaned up.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_closing_evidence.py", "/app/test_reports/pytest/pytest_iter7.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "POST /api/attachments/link does not check the period lock, so evidence can still be attached to records in closed months. This seems intended for 'bukti menyusul' after a forced close, but please confirm.",
+    "Gallery.jsx reads ?month only on first mount. If the user is already on /gallery and opens a link with a different ?month, the selected month does not change. Minor.",
+    "closing-missing-link points only to the month of the first missing record. When the warning covers several months, the user has to switch months in the Gallery by hand. Minor UX point.",
+    "In the force-close path, check and close run as separate queries, so the reported count could change between the two calls. Negligible."
+  ],
+  "updated_files": ["/app/backend/tests/test_closing_evidence.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None kept. Removed: TEST_ui_akuntan and TEST_ui_viewer users, the settings doc period_lock, all period_lock_log docs, and 3 UI-linked attachments on BKK/2026/0002, PI/2026/0001 and INV/2026/0002 (pulled from the records and marked is_deleted). The pytest fixture also removes its own data. The seed missing counts are back to 08:2, 09:3, 10:5.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run pytest with -n 0 because the tests are sequential and share state (do not use -p no:xdist). test_closing_evidence.py aborts if a period_lock already exists. Seed records missing evidence: Aug INV/2026/0001, BKK/2026/0001; Sep PI/2026/0001, INV/2026/0002, BKK/2026/0002; Oct PI/2026/0002, INV/2026/0003, BKK/2026/0003, BKK/2026/0004, BKM/2026/0001."
+}
