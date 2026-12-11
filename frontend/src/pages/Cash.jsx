@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { PageHeader, DataTable, DeleteButton, Field, Money, Pick } from "../components/common";
 import { AccountLines } from "../components/LineEditors";
 import { AttachmentUploader, AttachmentLink, ReceiptScan, ExtractedInfo } from "../components/ReceiptScan";
+import { AddEvidence } from "../components/MissingEvidence";
 import { api } from "../lib/api";
 import { useFetch, useList, submit, useOpenParam } from "../lib/hooks";
 import { accOpts, fdate, today } from "../lib/format";
@@ -109,6 +110,7 @@ export default function Cash() {
             </div>}
             <p className="text-right">Total: <Money value={detail.total} className="font-bold" /></p>
             <div className="flex flex-wrap items-center gap-1">Bukti: {detail.attachments?.length ? detail.attachments.map((a) => <AttachmentLink key={a.id} a={a} testid={`cash-detail-attachment-${a.id}`} />) : <span className="text-red-600">belum ada lampiran</span>}</div>
+            {can("cash") && <AddEvidence targetType="cash" targetId={detail.id} onSaved={(attachments) => { setDetail({ ...detail, attachments }); reload(); }} />}
           </div>}
         </DialogContent>
       </Dialog>

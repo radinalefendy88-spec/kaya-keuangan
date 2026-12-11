@@ -12,6 +12,24 @@ import { useAuth } from "../context/AuthContext";
 
 const canAttach = (can, r) => (r.target_type === "cash" ? can("cash") : can(r.link.includes("sales") ? "sales" : "purchase"));
 
+export function AddEvidence({ targetType, targetId, onSaved }) {
+  const [atts, setAtts] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    const r = await submit(() => api.post("/attachments/link", { target_type: targetType, target_id: targetId, attachment_ids: atts.map((a) => a.id) }), "Bukti tersimpan");
+    setBusy(false);
+    if (r) { setAtts([]); onSaved(r.attachments); }
+  };
+  return (
+    <div className="space-y-2 rounded-md border border-dashed border-slate-300 p-3 print:hidden" data-testid="add-evidence">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Tambah Bukti</p>
+      <AttachmentUploader value={atts} onChange={setAtts} />
+      {atts.length > 0 && <Button size="sm" data-testid="add-evidence-save-btn" disabled={busy} className="bg-slate-900 hover:bg-slate-800" onClick={save}>Simpan Bukti</Button>}
+    </div>
+  );
+}
+
 export function MissingEvidence({ month, onChanged }) {
   const { can } = useAuth();
   const { data, loading, reload } = useFetch(`/attachment-gallery/missing?month=${month}`);

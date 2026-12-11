@@ -542,7 +542,10 @@ async def get_period_lock(year: str = None, user=Depends(get_current_user)):
     agg = await db.journals.aggregate([{"$match": {"date": {"$regex": f"^{year}-"}}},
                                        {"$group": {"_id": {"$substr": ["$date", 0, 7]}, "n": {"$sum": 1}}}]).to_list(20)
     counts = {r["_id"]: r["n"] for r in agg}
-    months = [{"period": p, "journals": counts.get(p, 0), "closed": bool(lu) and f"{p}-01" <= lu}
+    miss = {}
+    for r in await jt.missing(after=f"{year}-00", end=f"{year}-12-31"):
+        miss[r["date"][:7]] = miss.get(r["date"][:7], 0) + 1
+    months = [{"period": p, "journals": counts.get(p, 0), "missing": miss.get(p, 0), "closed": bool(lu) and f"{p}-01" <= lu}
               for p in (f"{year}-{m:02d}" for m in range(1, 13))]
     log = await db.period_lock_log.find({}, {"_id": 0}).sort("created_at", -1).to_list(100)
     return {"locked_until": lu, "months": months, "log": log}
@@ -554,10 +557,24 @@ async def close_period(data: dict = Body(...), user=Depends(writer("gl"))):
     end = _month_end(p)
     if p > today()[:7]:
         bad("Tidak dapat menutup bulan yang belum berjalan")
-    if end <= await _lock():
+    lock = await _lock()
+    if end <= lock:
         bad("Periode ini sudah ditutup")
-    await _set_lock(end, "Tutup Buku", p, user, data.get("notes", ""))
-    return {"locked_until": end}
+    notes = str(data.get("notes", "")).strip()
+    miss = await jt.missing(after=lock, end=end)
+    if miss:
+        if not (data.get("force") and user.get("role") == "admin" and notes):
+            bad(f"Belum bisa tutup buku: {len(miss)} transaksi belum memiliki bukti. Lengkapi di Galeri Bukti"
+                + (", atau tutup paksa dengan catatan alasan." if user.get("role") == "admin" else ", atau minta Admin menutup paksa."), 409)
+        notes = f"[Tutup paksa: {len(miss)} transaksi tanpa bukti] {notes}"
+    await _set_lock(end, "Tutup Buku", p, user, notes)
+    return {"locked_until": end, "missing": len(miss)}
+
+
+@api.get("/period-lock/check")
+async def check_close(period: str, user=Depends(get_current_user)):
+    end = _month_end(period)
+    return {"missing": await jt.missing(after=await _lock(), end=end)}
 
 
 @api.post("/period-lock/reopen")

@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { PageHeader, DataTable, DeleteButton, Field, Money, Pick, StatusBadge, Panel } from "../components/common";
 import { ItemLines } from "../components/LineEditors";
 import { ReceiptScan, AttachmentLink, ExtractedInfo, AttachmentUploader } from "../components/ReceiptScan";
+import { AddEvidence } from "../components/MissingEvidence";
 import { api } from "../lib/api";
 import { useFetch, useList, submit, useOpenParam } from "../lib/hooks";
 import { fdate, num, today } from "../lib/format";
@@ -197,6 +198,7 @@ export default function Docs() {
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader className="sr-only"><DialogTitle>{cfg.title} {view?.number}</DialogTitle></DialogHeader>
           {view && <DocPrint doc={view} title={cfg.title} company={company} />}
+          {view && can(side) && <AddEvidence targetType="doc" targetId={view.id} onSaved={(attachments) => { setView({ ...view, attachments }); reload(); }} />}
           <DialogFooter className="print:hidden"><Button data-testid="print-doc-btn" variant="outline" onClick={() => window.print()}><Printer className="mr-1 h-4 w-4" /> Cetak</Button></DialogFooter>
         </DialogContent>
       </Dialog>

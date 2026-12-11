@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { FileText, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
@@ -31,7 +31,8 @@ function Thumb({ a }) {
 }
 
 export default function Gallery() {
-  const [month, setMonth] = useState(today().slice(0, 7));
+  const [params] = useSearchParams();
+  const [month, setMonth] = useState(/^\d{4}-\d{2}$/.test(params.get("month") || "") ? params.get("month") : today().slice(0, 7));
   const [busy, setBusy] = useState(false);
   const { data, loading, reload } = useFetch(`/attachment-gallery?year=${month.slice(0, 4)}&month=${month}`);
   const d = data || { items: [], months: [] };
